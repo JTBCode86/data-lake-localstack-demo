@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="pt-br">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101f45">
+  <title>Data Lake Lab</title>
+  <style>
+    :root { color-scheme: light; --ink: #172545; --muted: #64728e; --border: #e6eaf4; --blue: #4567ed; --purple: #7956e9; --teal: #008b85; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f5f7fc; color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    button, input { font: inherit; }
+    button { cursor: pointer; }
+    button:focus-visible, input:focus-visible { outline: 3px solid #ffbd51; outline-offset: 3px; }
+    .shell { max-width: 1220px; margin: auto; padding: 0 28px 56px; }
+    header { background: #101f45; color: #fff; }
+    .header-inner { max-width: 1220px; margin: auto; padding: 18px 28px; display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+    .brand { display: flex; align-items: center; gap: 11px; font-size: 17px; font-weight: 800; letter-spacing: -.03em; }
+    .brand-mark { width: 36px; height: 36px; display: grid; place-items: center; background: linear-gradient(135deg,#7991ff,#62e1ce); border-radius: 11px; color: #102047; font-size: 20px; }
+    .header-note { color: #acbcdf; font-size: 12px; }
+    nav { display: flex; gap: 7px; }
+    nav button { color: #bac9e8; background: transparent; border: 0; padding: 9px 15px; border-radius: 9px; font-weight: 700; }
+    nav button[aria-selected="true"] { color: white; background: #31436c; }
+    .hero { display: flex; justify-content: space-between; gap: 24px; align-items: center; padding: 31px 0 25px; }
+    .eyebrow { color: #526ce7; font-size: 11px; font-weight: 800; letter-spacing: .13em; text-transform: uppercase; }
+    h1 { margin: 6px 0; font-size: clamp(26px,4vw,36px); letter-spacing: -.045em; line-height: 1.15; }
+    h2 { margin: 0; font-size: 19px; letter-spacing: -.02em; }
+    h3 { margin: 0 0 5px; font-size: 15px; }
+    p { margin: 0; }
+    .muted { color: var(--muted); }
+    .pill { white-space: nowrap; border-radius: 999px; padding: 7px 12px; color: #147c6b; background: #e1f7f0; font-size: 12px; font-weight: 750; }
+    .card { background: #fff; border: 1px solid var(--border); border-radius: 18px; box-shadow: 0 9px 28px #2638690a; }
+    .section-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; margin-bottom: 20px; }
+    .section-heading p { font-size: 13px; margin-top: 3px; }
+    .flow-card { padding: 23px 24px 25px; overflow: hidden; }
+    .flow-label { font-size: 11px; color: #6f7d99; border: 1px solid var(--border); border-radius: 999px; padding: 5px 9px; white-space: nowrap; }
+    .flow { display: grid; grid-template-columns: repeat(5,1fr); gap: 14px; }
+    .stage { position: relative; min-width: 0; padding: 16px 13px; border: 1px solid #e8ecf7; border-radius: 13px; background: #fafbff; }
+    .stage:not(:last-child)::after { content: "→"; position: absolute; right: -17px; top: 40%; z-index: 1; color: #9caadd; font-weight: bold; }
+    .stage-icon { display: grid; place-items: center; width: 34px; height: 34px; margin-bottom: 11px; border-radius: 10px; font-weight: 800; font-size: 13px; animation: pulse 4s ease-in-out infinite; }
+    .stage:nth-child(2) .stage-icon { animation-delay: .6s; }
+    .stage:nth-child(3) .stage-icon { animation-delay: 1.2s; }
+    .stage:nth-child(4) .stage-icon { animation-delay: 1.8s; }
+    .stage:nth-child(5) .stage-icon { animation-delay: 2.4s; }
+    .stage:nth-child(1) .stage-icon { color: #445ed4; background: #e7ebff; }
+    .stage:nth-child(2) .stage-icon { color: #008d8b; background: #dff8f2; }
+    .stage:nth-child(3) .stage-icon { color: #c07712; background: #fff1d7; }
+    .stage:nth-child(4) .stage-icon { color: #a34db6; background: #f5e5fb; }
+    .stage:nth-child(5) .stage-icon { color: #e16c58; background: #ffeae5; }
+    .stage strong { display: block; font-size: 13px; }
+    .stage small { display: block; color: #71809c; font-size: 11px; margin-top: 3px; }
+    .flow-progress { height: 3px; margin-top: 19px; overflow: hidden; background: #edf0fb; border-radius: 5px; }
+    .flow-progress::after { content: ""; display: block; width: 25%; height: 100%; background: linear-gradient(90deg, transparent, #7a70ed, #50cdb9, transparent); animation: travel 3.5s ease-in-out infinite; }
+    @keyframes travel { from { transform: translateX(-100%); } to { transform: translateX(400%); } }
+    @keyframes pulse { 0%, 70%, 100% { transform: scale(1); } 35% { transform: scale(1.12); } }
+    .grid { display: grid; grid-template-columns: 1.25fr 1fr; gap: 18px; margin-top: 18px; }
+    .upload-card, .overview-card, .history-card, .details-card, .about-card { padding: 24px; }
+    .upload-zone { margin-top: 18px; padding: 20px; background: #f8faff; border: 1.5px dashed #b6c4ee; border-radius: 13px; }
+    .upload-zone label { display: block; font-weight: 700; margin-bottom: 7px; }
+    .upload-zone input { width: 100%; color: #52627e; font-size: 13px; }
+    .upload-zone input::file-selector-button { border: 0; border-radius: 8px; background: #e8edff; color: #405aca; padding: 8px 11px; font-weight: 700; margin-right: 10px; cursor: pointer; }
+    .primary { margin-top: 14px; border: 0; border-radius: 9px; background: linear-gradient(100deg,#4a69e8,#7759e9); padding: 10px 17px; color: #fff; font-weight: 750; }
+    .primary:disabled { opacity: .6; cursor: wait; }
+    .hint { margin-top: 10px; color: #71809c; font-size: 12px; }
+    #message { min-height: 1.5em; margin-top: 9px; font-size: 13px; color: #465c9a; overflow-wrap: anywhere; }
+    .stats { display: grid; grid-template-columns: repeat(3,1fr); gap: 10px; margin-top: 18px; }
+    .stat { border-radius: 12px; padding: 15px 12px; background: #f5f7ff; }
+    .stat:nth-child(2) { background: #eaf9f5; }
+    .stat:nth-child(3) { background: #fff4e8; }
+    .stat strong { display: block; color: #405dce; font-size: 25px; line-height: 1.2; }
+    .stat:nth-child(2) strong { color: #008b78; }
+    .stat:nth-child(3) strong { color: #c47e21; }
+    .stat span { display: block; font-size: 11px; color: #67748c; margin-top: 6px; }
+    .history-card, .details-card { margin-top: 18px; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; min-width: 620px; text-align: left; }
+    th { color: #8490a6; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; }
+    th, td { padding: 13px 10px; border-bottom: 1px solid #eef1f7; overflow-wrap: anywhere; }
+    td { font-size: 13px; }
+    .status { display: inline-block; border-radius: 999px; padding: 4px 9px; background: #e9edff; color: #5165c8; font-size: 11px; font-weight: 750; }
+    .status.concluido { background: #dff6ec; color: #128267; }
+    .status.falhou, .status.tentando_novamente { background: #ffede7; color: #b35335; }
+    .status.concluido_com_erros { background: #fff2d9; color: #a9690e; }
+    .link-button { padding: 5px 9px; color: #4a61d2; background: #eef1ff; border: 0; border-radius: 7px; font-weight: 700; }
+    pre { max-height: 420px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: #f5f7fd; border-radius: 11px; padding: 15px; color: #465573; font-size: 12px; }
+    .about-grid { display: grid; grid-template-columns: repeat(3,1fr); gap: 18px; }
+    .about-icon { width: 40px; height: 40px; display: grid; place-items: center; background: #eaefff; color: #5366d9; border-radius: 12px; margin-bottom: 16px; font-weight: 800; }
+    .about-card p, .about-card li { color: #64728e; font-size: 13px; }
+    .about-card ul { padding-left: 18px; margin-bottom: 0; }
+    .note { margin-top: 18px; background: #f0f3ff; border-left: 3px solid #7586ea; padding: 17px 20px; border-radius: 0 10px 10px 0; font-size: 13px; }
+    [hidden] { display: none !important; }
+    @media (max-width: 760px) {
+      .shell { padding: 0 16px 40px; } .header-inner { padding: 15px 16px; } .header-note { display: none; }
+      .hero { align-items: flex-start; flex-direction: column; } .grid, .about-grid { grid-template-columns: 1fr; }
+      .flow { grid-template-columns: 1fr; gap: 8px; } .stage { display: flex; align-items: center; gap: 12px; padding: 10px 12px; }
+      .stage-icon { flex-shrink: 0; margin: 0; } .stage:not(:last-child)::after { content: "↓"; top: auto; right: 16px; bottom: -15px; }
+      .flow-progress { display: none; }
+    }
+    @media (prefers-reduced-motion: reduce) { .flow-progress::after { animation: none; width: 100%; } .stage-icon { animation: none; } }
+  </style>
+</head>
+<body>
+<header>
+  <div class="header-inner">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">◈</span><span>Data Lake Lab <span class="header-note"> / ambiente local</span></span></div>
+    <nav role="tablist" aria-label="Navegação principal">
+      <button id="tab-about" role="tab" aria-selected="true" aria-controls="about">Sobre</button>
+      <button id="tab-dashboard" role="tab" aria-selected="false" aria-controls="dashboard" tabindex="-1">Painel</button>
+    </nav>
+  </div>
+</header>
+<main class="shell">
+  <section id="dashboard" role="tabpanel" aria-labelledby="tab-dashboard" hidden>
+    <div class="hero">
+      <div><div class="eyebrow">Laboratório de dados</div><h1>Dos arquivos aos insights.</h1><p class="muted">Acompanhe a jornada dos seus dados, etapa por etapa.</p></div>
+      <span class="pill">● LocalStack · ambiente local</span>
+    </div>
+    <section class="card flow-card" aria-labelledby="flow-title">
+      <div class="section-heading"><div><h2 id="flow-title">A jornada dos dados</h2><p class="muted">Conheça o caminho de cada arquivo pelo pipeline.</p></div><span class="flow-label">Fluxo ilustrativo</span></div>
+      <div class="flow">
+        <div class="stage"><div class="stage-icon" aria-hidden="true">01</div><div><strong>Envio</strong><small>CSV pelo painel</small></div></div>
+        <div class="stage"><div class="stage-icon" aria-hidden="true">02</div><div><strong>Raw</strong><small>Original no S3</small></div></div>
+        <div class="stage"><div class="stage-icon" aria-hidden="true">03</div><div><strong>Fila</strong><small>Evento na SQS</small></div></div>
+        <div class="stage"><div class="stage-icon" aria-hidden="true">04</div><div><strong>Processamento</strong><small>Validação na Lambda</small></div></div>
+        <div class="stage"><div class="stage-icon" aria-hidden="true">05</div><div><strong>Dados prontos</strong><small>Parquet no S3</small></div></div>
+      </div>
+      <div class="flow-progress" aria-hidden="true"></div>
+    </section>
+    <div class="grid">
+      <section class="card upload-card">
+        <div class="eyebrow">Comece por aqui</div><h2>Nova ingestão</h2><p class="muted">Selecione um arquivo para acompanhar sua transformação.</p>
+        <form id="upload">
+          <div class="upload-zone"><label for="file">Escolha um arquivo CSV</label><input id="file" type="file" accept=".csv,text/csv" required><p class="hint">UTF-8 · até 10 MiB · colunas: id,nome,cidade</p></div>
+          <button class="primary" type="submit">Enviar arquivo →</button>
+        </form>
+        <p id="message" role="status"></p>
+      </section>
+      <section class="card overview-card">
+        <div class="eyebrow">Visão geral</div><h2>Seu laboratório</h2><p class="muted">Uma visão rápida das ingestões e filas.</p>
+        <div class="stats">
+          <div class="stat"><strong id="total">—</strong><span>ingestões</span></div>
+          <div class="stat"><strong id="waiting">—</strong><span>na fila</span></div>
+          <div class="stat"><strong id="dlq">—</strong><span>na fila de falhas</span></div>
+        </div>
+        <p class="hint" id="queue-note" role="status">Contagens das filas são aproximadas.</p>
+      </section>
+    </div>
+    <section class="card history-card">
+      <div class="section-heading"><div><h2>Histórico de ingestões</h2><p class="muted">A atualização acontece automaticamente a cada 5 segundos.</p></div></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Arquivo</th><th>Data</th><th>Situação</th><th>Válidas / inválidas</th><th>Detalhes</th></tr></thead>
+        <tbody id="runs"><tr><td colspan="5">Carregando ingestões...</td></tr></tbody>
+      </table></div>
+    </section>
+    <section class="card details-card"><h2>Detalhes e prévia</h2><p class="muted">Selecione uma ingestão para conhecer seu resultado.</p><pre id="details" aria-live="polite">Nenhuma ingestão selecionada.</pre></section>
+  </section>
+  <section id="about" role="tabpanel" aria-labelledby="tab-about">
+    <div class="hero"><div><div class="eyebrow">Por trás do laboratório</div><h1>Um Data Lake, passo a passo.</h1><p class="muted">Entenda como serviços de dados trabalham juntos nesta simulação.</p></div></div>
+    <div class="about-grid">
+      <article class="card about-card"><div class="about-icon" aria-hidden="true">01</div><h3>O que é este projeto?</h3><p>Um laboratório local para explorar a ingestão orientada a eventos. O LocalStack simula serviços AWS, sem criar recursos em uma conta AWS.</p></article>
+      <article class="card about-card"><div class="about-icon" aria-hidden="true">02</div><h3>Como os dados fluem?</h3><p>O CSV original chega ao S3 raw. Um evento passa pela SQS e aciona uma Lambda, que valida as linhas e grava os dados válidos em Parquet.</p></article>
+      <article class="card about-card"><div class="about-icon" aria-hidden="true">03</div><h3>E quando algo falha?</h3><p>Linhas inválidas vão para quarentena. Falhas de infraestrutura são reenviadas e podem chegar à fila de falhas (DLQ), que deve ser investigada.</p></article>
+    </div>
+    <div class="card about-card" style="margin-top:18px">
+      <h2>Conceitos em uma visão</h2>
+      <ul><li><strong>Raw:</strong> mantém o arquivo original recebido.</li><li><strong>SQS:</strong> desacopla a chegada do arquivo do processamento.</li><li><strong>Lambda:</strong> valida e transforma o conteúdo.</li><li><strong>Processed:</strong> armazena o resultado em Parquet para uso posterior.</li></ul>
+    </div>
+    <div class="note"><strong>Ambiente educacional.</strong> A animação é ilustrativa, não representa o estado de uma execução. Os dados são temporários e podem ser perdidos ao reiniciar o LocalStack. Não envie dados pessoais reais.</div>
+    <button id="open-dashboard" class="primary" type="button">Conhecer o painel →</button>
+  </section>
+</main>
+<script>
+  const message = document.getElementById("message");
+  const details = document.getElementById("details");
+  const tabs = [...document.querySelectorAll('[role="tab"]')];
+  let lastRuns = "";
+  function activateTab(tab) {
+    for (const item of tabs) {
+      const active = item === tab;
+      item.setAttribute("aria-selected", String(active));
+      item.tabIndex = active ? 0 : -1;
+      document.getElementById(item.getAttribute("aria-controls")).hidden = !active;
+    }
+  }
+  for (const tab of tabs) {
+    tab.addEventListener("click", () => activateTab(tab));
+    tab.addEventListener("keydown", event => {
+      if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+      event.preventDefault();
+      const next = tabs[(tabs.indexOf(tab) + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length];
+      activateTab(next);
+      next.focus();
+    });
+  }
+  document.getElementById("open-dashboard").addEventListener("click", () => {
+    const tab = document.getElementById("tab-dashboard");
+    activateTab(tab);
+    tab.focus();
+  });
+  async function request(url, options) {
+    const response = await fetch(url, options);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || "Erro na operação");
+    return data;
+  }
+  async function refresh() {
+    try {
+      const [runs, queues] = await Promise.all([request("/api/ingestions"), request("/api/queues")]);
+      document.getElementById("total").textContent = runs.length;
+      document.getElementById("waiting").textContent = queues["lake-file-events"].waiting;
+      document.getElementById("dlq").textContent = queues["lake-file-events-dlq"].waiting;
+      document.getElementById("queue-note").textContent = "Contagens das filas são aproximadas.";
+      const signature = JSON.stringify(runs);
+      if (signature === lastRuns) return;
+      lastRuns = signature;
+      const body = document.getElementById("runs");
+      body.replaceChildren();
+      if (!runs.length) {
+        const cell = body.insertRow().insertCell();
+        cell.colSpan = 5;
+        cell.textContent = "Nenhuma ingestão ainda. Envie um CSV para começar.";
+      }
+      for (const run of runs) {
+        const row = body.insertRow();
+        row.insertCell().textContent = run.filename;
+        row.insertCell().textContent = new Date(run.created_at).toLocaleString("pt-BR");
+        const badge = document.createElement("span");
+        badge.classList.add("status");
+        if (["concluido", "concluido_com_erros", "falhou", "tentando_novamente"].includes(run.status)) badge.classList.add(run.status);
+        badge.textContent = run.status.replaceAll("_", " ");
+        row.insertCell().append(badge);
+        row.insertCell().textContent = run.valid_rows === undefined ? "—" : `${run.valid_rows} / ${run.invalid_rows}`;
+        const button = document.createElement("button");
+        button.className = "link-button";
+        button.textContent = "Ver detalhes";
+        button.onclick = async () => {
+          try {
+            const status = await request(`/api/ingestions/${run.id}`);
+            if (["concluido", "concluido_com_erros"].includes(status.status)) {
+              status.preview = (await request(`/api/ingestions/${run.id}/preview`)).rows;
+            }
+            details.textContent = JSON.stringify(status, null, 2);
+          } catch (error) { details.textContent = error.message; }
+        };
+        row.insertCell().append(button);
+      }
+    } catch (error) { document.getElementById("queue-note").textContent = `Não foi possível atualizar: ${error.message}`; }
+  }
+  document.getElementById("upload").onsubmit = async event => {
+    event.preventDefault();
+    const button = event.target.querySelector('button[type="submit"]');
+    const data = new FormData();
+    data.append("file", document.getElementById("file").files[0]);
+    button.disabled = true;
+    try {
+      const run = await request("/api/ingestions", {method: "POST", body: data});
+      message.textContent = `Ingestão ${run.id} recebida.`;
+      event.target.reset();
+      await refresh();
+    } catch (error) { message.textContent = error.message; }
+    finally { button.disabled = false; }
+  };
+  refresh();
+  setInterval(refresh, 5000);
+</script>
+</body>
+</html>
