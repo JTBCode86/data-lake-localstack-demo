@@ -1,14 +1,40 @@
 services:
+  lambda-package:
+    build:
+      context: .
+      dockerfile: lambda/Dockerfile
+    volumes:
+      - "./lambda:/source:ro"
+      - "lambda-package:/output"
+
   localstack:
     image: localstack/localstack:3.8.1
     container_name: datalake-localstack
     ports:
-      - "4566:4566"
+      - "127.0.0.1:4566:4566"
     environment:
       AWS_DEFAULT_REGION: us-east-1
       SERVICES: s3,sqs,lambda
+    depends_on:
+      lambda-package:
+        condition: service_completed_successfully
     volumes:
       - "/var/run/docker.sock:/var/run/docker.sock"
       - "./localstack/init/ready.d:/etc/localstack/init/ready.d:ro"
-      - "./lambda:/opt/lambda-src:ro"
+      - "lambda-package:/opt/lambda-package:ro"
       - "./examples:/opt/examples:ro"
+
+  backend:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_ENDPOINT_URL: http://localstack:4566
+    depends_on:
+      - localstack
+
+volumes:
+  lambda-package:
