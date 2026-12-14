@@ -76,7 +76,7 @@ environment = {
     "Variables": {
         "PROCESSED_BUCKET": "lake-processed",
         "AWS_DEFAULT_REGION": region,
-        "AWS_ENDPOINT_URL": "http://host.docker.internal:4566",
+        "AWS_ENDPOINT_URL": "http://localstack:4566",
     }
 }
 with open("/tmp/lambda-environment.json", "w", encoding="utf-8") as file:

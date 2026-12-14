@@ -14,7 +14,8 @@ services:
       - "127.0.0.1:4566:4566"
     environment:
       AWS_DEFAULT_REGION: us-east-1
-      SERVICES: s3,sqs,lambda
+      SERVICES: s3,sqs,lambda,logs
+      LAMBDA_DOCKER_NETWORK: "${COMPOSE_PROJECT_NAME}_default"
     depends_on:
       lambda-package:
         condition: service_completed_successfully

@@ -70,7 +70,11 @@ jobs:
           test "$status" = "falhou"
       - name: Print logs on failure
         if: failure()
-        run: docker compose logs --no-color
+        run: |
+          docker compose logs --no-color
+          if ! docker compose exec -T localstack awslocal logs tail /aws/lambda/lake-file-processor --since 20m; then
+            echo "Lambda logs unavailable"
+          fi
       - name: Stop services
         if: always()
         run: docker compose down -v
