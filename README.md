@@ -25,8 +25,9 @@ docker compose logs -f localstack
 ```
 
 Na primeira execução, aguarde o download das imagens e a mensagem
-`Data lake local inicializado`. Acesse <http://localhost:8000>. A API também
-possui documentação interativa em <http://localhost:8000/docs>.
+`Data lake local inicializado`. Acesse <http://localhost:8000>: a aba **Sobre**
+apresenta o projeto e a aba **Painel** mostra o fluxo animado e as ingestões.
+A API também possui documentação interativa em <http://localhost:8000/docs>.
 
 Envie [clientes.csv](examples/clientes.csv) no painel. O arquivo deve ser UTF-8,
 ter no máximo 10 MiB e possuir exatamente as colunas `id,nome,cidade`, nessa

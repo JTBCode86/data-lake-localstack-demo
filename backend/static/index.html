@@ -104,13 +104,13 @@
   <div class="header-inner">
     <div class="brand"><span class="brand-mark" aria-hidden="true">◈</span><span>Data Lake Lab <span class="header-note"> / ambiente local</span></span></div>
     <nav role="tablist" aria-label="Navegação principal">
-      <button id="tab-dashboard" role="tab" aria-selected="true" aria-controls="dashboard">Painel</button>
-      <button id="tab-about" role="tab" aria-selected="false" aria-controls="about" tabindex="-1">Sobre</button>
+      <button id="tab-about" role="tab" aria-selected="true" aria-controls="about">Sobre</button>
+      <button id="tab-dashboard" role="tab" aria-selected="false" aria-controls="dashboard" tabindex="-1">Painel</button>
     </nav>
   </div>
 </header>
 <main class="shell">
-  <section id="dashboard" role="tabpanel" aria-labelledby="tab-dashboard">
+  <section id="dashboard" role="tabpanel" aria-labelledby="tab-dashboard" hidden>
     <div class="hero">
       <div><div class="eyebrow">Laboratório de dados</div><h1>Dos arquivos aos insights.</h1><p class="muted">Acompanhe a jornada dos seus dados, etapa por etapa.</p></div>
       <span class="pill">● LocalStack · ambiente local</span>
@@ -154,7 +154,7 @@
     </section>
     <section class="card details-card"><h2>Detalhes e prévia</h2><p class="muted">Selecione uma ingestão para conhecer seu resultado.</p><pre id="details" aria-live="polite">Nenhuma ingestão selecionada.</pre></section>
   </section>
-  <section id="about" role="tabpanel" aria-labelledby="tab-about" hidden>
+  <section id="about" role="tabpanel" aria-labelledby="tab-about">
     <div class="hero"><div><div class="eyebrow">Por trás do laboratório</div><h1>Um Data Lake, passo a passo.</h1><p class="muted">Entenda como serviços de dados trabalham juntos nesta simulação.</p></div></div>
     <div class="about-grid">
       <article class="card about-card"><div class="about-icon" aria-hidden="true">01</div><h3>O que é este projeto?</h3><p>Um laboratório local para explorar a ingestão orientada a eventos. O LocalStack simula serviços AWS, sem criar recursos em uma conta AWS.</p></article>
@@ -166,6 +166,7 @@
       <ul><li><strong>Raw:</strong> mantém o arquivo original recebido.</li><li><strong>SQS:</strong> desacopla a chegada do arquivo do processamento.</li><li><strong>Lambda:</strong> valida e transforma o conteúdo.</li><li><strong>Processed:</strong> armazena o resultado em Parquet para uso posterior.</li></ul>
     </div>
     <div class="note"><strong>Ambiente educacional.</strong> A animação é ilustrativa, não representa o estado de uma execução. Os dados são temporários e podem ser perdidos ao reiniciar o LocalStack. Não envie dados pessoais reais.</div>
+    <button id="open-dashboard" class="primary" type="button">Conhecer o painel →</button>
   </section>
 </main>
 <script>
@@ -191,6 +192,11 @@
       next.focus();
     });
   }
+  document.getElementById("open-dashboard").addEventListener("click", () => {
+    const tab = document.getElementById("tab-dashboard");
+    activateTab(tab);
+    tab.focus();
+  });
   async function request(url, options) {
     const response = await fetch(url, options);
     const data = await response.json();
