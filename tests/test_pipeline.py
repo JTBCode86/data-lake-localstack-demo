@@ -109,6 +109,13 @@ def test_invalid_upload_rejected(s3):
     assert not s3.objects
 
 
+@pytest.mark.parametrize("size,expected", [(10 * 1024 * 1024, 202), (10 * 1024 * 1024 + 1, 400)])
+def test_upload_size_limit(s3, size, expected):
+    client = TestClient(backend.app)
+    response = client.post("/api/ingestions", files={"file": ("clientes.csv", b"a" * size)})
+    assert response.status_code == expected
+
+
 def test_infrastructure_error_retries(s3, monkeypatch):
     client = TestClient(backend.app)
     status = client.post("/api/ingestions", files={"file": ("clientes.csv", b"id,nome,cidade\n1,Ana,Rio\n")}).json()
