@@ -1,23 +1,79 @@
-# Data Lake local com LocalStack
+# Data Lake Lab
 
-Demonstração didática de ingestão de arquivos, processamento assíncrono e
-armazenamento de dados em camadas. Tudo é executado localmente; não cria recursos
-em uma conta AWS.
+[![CI](https://github.com/JTBCode86/data-lake-localstack-demo/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/JTBCode86/data-lake-localstack-demo/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/JTBCode86/data-lake-localstack-demo?label=release)](https://github.com/JTBCode86/data-lake-localstack-demo/releases)
+![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![LocalStack 3.8.1](https://img.shields.io/badge/LocalStack-3.8.1-5433FF)
+![Parquet](https://img.shields.io/badge/formato-Parquet-50ABF1)
+[![GHCR](https://img.shields.io/badge/package-GHCR-2496ED?logo=docker&logoColor=white)](https://github.com/users/JTBCode86/packages/container/package/data-lake-localstack-demo)
 
-```text
-Navegador → FastAPI → S3 raw → SQS → Lambda → S3 processed (Parquet)
-                                          └→ quarentena (linhas inválidas)
-                             └→ DLQ (falhas após tentativas)
+## Descrição
+
+Um laboratório local e didático para acompanhar a ingestão de dados orientada
+a eventos. A interface permite enviar um CSV, acompanhar seu processamento e
+consultar uma prévia do resultado. O LocalStack simula os serviços AWS; o
+projeto não cria recursos em uma conta AWS.
+
+O fluxo preserva o arquivo original enquanto o ambiente está em execução, valida
+suas linhas e gera uma versão em Parquet. A aplicação também mostra estados de
+ingestão, erros e contagens aproximadas das filas.
+
+## Arquitetura
+
+![Animação ilustrativa: painel e API enviam o CSV ao S3 raw; SQS aciona a Lambda, que grava Parquet no S3 processed. Falhas podem ir à DLQ e linhas inválidas à quarentena.](docs/images/arquitetura.gif)
+
+O fluxo acima é **ilustrativo**: a animação não representa o estado de uma
+ingestão específica. Os estados reais aparecem no painel.
+
+```mermaid
+flowchart LR
+    U[Painel web] --> API[FastAPI]
+    API -->|CSV| RAW[(S3 raw)]
+    API -->|Estado e prévia| OUT[(S3 processed)]
+    RAW -->|ObjectCreated| Q[SQS]
+    Q -->|Evento| L[Lambda]
+    Q -->|Após tentativas| DLQ[Fila de falhas]
+    L -->|Dados válidos em Parquet| OUT
+    L -->|Linhas inválidas| QUAR[Quarentena no S3]
 ```
 
-O painel envia um CSV, acompanha a ingestão, mostra uma prévia e consulta a
-quantidade aproximada de mensagens nas filas. Os dados originais, o resultado,
-os metadados e o estado de cada ingestão ficam no S3 simulado. O processamento
-usa Python e DuckDB; os serviços AWS são simulados pelo LocalStack.
+1. A API registra uma ingestão e salva o CSV original em `lake-raw`.
+2. O S3 envia um evento à SQS; a fila aciona a Lambda de forma assíncrona.
+3. A Lambda valida o conteúdo, grava as linhas válidas em Parquet e registra
+   eventuais linhas inválidas na quarentena.
+4. A API consulta os estados e disponibiliza uma prévia para o painel.
 
-## Iniciar
+Uploads diretos em `lake-raw` fora do painel continuam gerando metadados do
+evento em `lake-processed/events/`, mas não iniciam a transformação vinculada
+a uma ingestão do painel.
 
-Pré-requisitos: Docker Desktop em execução e Docker Compose v2.
+## Trade-offs de arquitetura
+
+| Escolha | Benefício | Contrapartida |
+| --- | --- | --- |
+| LocalStack em vez de AWS | Executa localmente, sem conta AWS. | Não reproduz todas as características ou garantias dos serviços reais; nesta configuração, os dados são temporários. |
+| S3 → SQS → Lambda | Desacopla a chegada do arquivo do processamento. | Exige tratar reentregas, falhas e acompanhamento assíncrono; não garante processamento exatamente uma vez. |
+| CSV com esquema fixo | Facilita demonstrar validação e quarentena. | Aceita apenas o esquema de clientes descrito abaixo. |
+| DuckDB e Parquet | Produz um formato colunar adequado a consultas analíticas. | Acrescenta uma dependência e não substitui um catálogo ou mecanismo de consulta distribuído. |
+| Estados em objetos S3 | Mantém a demonstração simples, sem banco adicional. | Listar e consultar um objeto por ingestão não é adequado a grandes volumes. |
+
+## GIFs - Demo
+
+![Demonstração real: navegação pela aba Sobre, visualização do fluxo e consulta à prévia de uma ingestão concluída.](docs/images/demo.gif)
+
+A demonstração mostra a navegação e a prévia de uma ingestão já executada com
+dados de exemplo. O fluxo animado no painel é conceitual.
+
+## Como executar
+
+### Pré-requisitos
+
+- Docker Desktop em execução.
+- Docker Compose v2 (`docker compose`).
+
+### Iniciar o ambiente
+
+Na raiz do projeto:
 
 ```powershell
 docker compose up --build -d
@@ -25,33 +81,41 @@ docker compose logs -f localstack
 ```
 
 Na primeira execução, aguarde o download das imagens e a mensagem
-`Data lake local inicializado`. Acesse <http://localhost:8000>: a aba **Sobre**
-apresenta o projeto e a aba **Painel** mostra o fluxo animado e as ingestões.
-A API também possui documentação interativa em <http://localhost:8000/docs>.
+`Data lake local inicializado`. Acesse <http://localhost:8000>: **Sobre**
+apresenta o projeto e **Painel** mostra as ingestões. A documentação da API está
+em <http://localhost:8000/docs>.
 
-Envie [clientes.csv](examples/clientes.csv) no painel. O arquivo deve ser UTF-8,
-ter no máximo 10 MiB e possuir exatamente as colunas `id,nome,cidade`, nessa
-ordem. O ID deve ser um inteiro positivo de até 64 bits; nome e cidade devem
-estar preenchidos.
+### Enviar dados
 
-- Linhas válidas são gravadas em Parquet no prefixo `processed/clientes/` do
-  bucket `lake-processed`.
-- Linhas inválidas são registradas em `quarantine/`; o painel exibe até 20
-  erros e a prévia de até 20 linhas válidas.
-- Arquivos com cabeçalho ou codificação inválidos são marcados como falhos.
-- Erros de infraestrutura são reenviados pela SQS e, após três recebimentos,
-  encaminhados para a DLQ. O estado pode permanecer `tentando_novamente` após
-  o envio à DLQ; consulte o contador da DLQ e os logs para investigação.
-- Reentregas de uma ingestão já concluída não geram uma nova saída. Cada upload
-  recebe um identificador próprio.
+No painel, selecione [clientes.csv](examples/clientes.csv) e clique em
+**Enviar arquivo**. O arquivo deve:
 
-Uploads diretos em `lake-raw`, fora do painel, continuam produzindo os
-metadados de evento originais em `events/`, mas não iniciam a transformação
-associada a uma ingestão do painel.
+- estar em UTF-8 e ter entre 1 byte e 10 MiB;
+- conter exatamente as colunas `id,nome,cidade`, nessa ordem;
+- ter `id` inteiro positivo de até 64 bits, além de nome e cidade preenchidos.
+
+Os dados válidos ficam em `lake-processed/processed/clientes/` em Parquet. As
+linhas inválidas ficam em `lake-processed/quarantine/`; o painel exibe até 20
+erros e uma prévia de até 20 linhas válidas. Cabeçalho ou codificação inválidos
+marcam a ingestão como falha.
+
+### Testar e investigar
+
+Para executar os testes Python no Windows:
 
 ```powershell
-docker compose exec localstack awslocal s3 cp /opt/examples/clientes.csv s3://lake-raw/clientes.csv
-docker compose exec localstack awslocal s3 cp s3://lake-processed/events/lake-raw/clientes.csv.json -
+python -m venv .venv
+.\.venv\Scripts\python -m pip install -r requirements-test.txt
+.\.venv\Scripts\python -m pytest -q
+```
+
+A CI também inicia o Compose e testa ingestões válidas e inválidas. Para
+consultar logs e filas:
+
+```powershell
+docker compose logs localstack
+docker compose logs backend
+docker compose exec localstack awslocal sqs list-queues
 ```
 
 Para encerrar:
@@ -60,52 +124,42 @@ Para encerrar:
 docker compose down
 ```
 
-Nesta configuração gratuita do LocalStack, o estado é temporário: buckets,
-ingestões e arquivos são recriados ou perdidos ao reiniciar o serviço. Não use
-dados que precisem ser preservados.
+### Release e imagem
 
-## Testes
+A [release v0.1.0](https://github.com/JTBCode86/data-lake-localstack-demo/releases/tag/v0.1.0)
+publica a imagem `ghcr.io/jtbcode86/data-lake-localstack-demo:v0.1.0`. Ela
+contém apenas o backend e a interface; o ambiente completo também precisa do
+LocalStack e do pacote da Lambda, configurados no Compose.
 
-```powershell
-python -m venv .venv
-.\.venv\Scripts\python -m pip install -r requirements-test.txt
-.\.venv\Scripts\python -m pytest -q
-```
+O workflow de release é acionado por tags `v*` em commits alcançáveis pela
+`main`: ele executa as validações, publica a imagem e cria a GitHub Release.
 
-A CI também inicia o Compose e testa o envio, processamento e consulta da
-prévia. Para investigar falhas locais:
+## Próximos passos
 
-```powershell
-docker compose logs localstack
-docker compose logs backend
-docker compose exec localstack awslocal sqs list-queues
-```
+- Avaliar persistência e recuperação dos dados locais.
+- Adicionar reprocessamento supervisionado de mensagens da DLQ.
+- Fortalecer a idempotência para execuções simultâneas e reentregas.
+- Evoluir os contratos de dados, o catálogo e uma camada `curated`.
+- Ampliar métricas, rastreabilidade e consultas analíticas.
 
-## CI, release e package
+## Limitações
 
-O workflow de CI executa testes e integração nos pull requests para `main`. O
-workflow de release é acionado por uma tag `v*` que aponte para um commit
-alcançável pela `main`; ele repete as validações, publica a imagem do backend no
-GHCR e cria a GitHub Release. A imagem contém apenas o backend e a interface;
-o ambiente completo ainda requer o Compose, o LocalStack e o pacote da Lambda.
+- A configuração gratuita usada do LocalStack não preservou o estado após
+  reiniciar: não use arquivos que precisem ser mantidos.
+- O projeto é educacional, sem autenticação, autorização, backup ou controles
+  completos de produção. As portas são vinculadas a `127.0.0.1`; não exponha o
+  painel na rede nem utilize dados pessoais reais.
+- O LocalStack acessa o socket Docker para executar Lambdas, o que concede
+  acesso privilegiado ao host.
+- Erros de infraestrutura são reenviados pela SQS e, após três recebimentos,
+  encaminhados para a DLQ. O estado pode permanecer `tentando_novamente` após
+  o envio à DLQ; investigue a fila e os logs.
+- Antes de migrar para AWS, revise IAM, criptografia, observabilidade, custos,
+  acesso, retenção e recuperação.
 
-Após merge e CI aprovada, uma pessoa autorizada pode publicar, por exemplo:
+## Utilização de IA
 
-```powershell
-git tag v0.1.0
-git push origin v0.1.0
-```
-
-O package pode precisar ter sua visibilidade alterada para pública nas
-configurações do GitHub Packages após a primeira publicação. A proteção da
-`main` deve exigir pull request e os checks `Tests` e `Integration`; workflows
-no repositório, por si só, não configuram proteção de branch.
-
-## Limites de segurança e operação
-
-Este é um projeto local e educacional: não possui autenticação, autorização,
-retenção, catálogo, monitoramento completo ou garantias de produção. As portas
-são vinculadas a `127.0.0.1`; não exponha o painel na rede. O LocalStack acessa
-o socket Docker para executar Lambdas, o que concede acesso privilegiado ao
-host. Não utilize dados pessoais reais na demonstração. Antes de migrar para
-AWS, revise IAM, criptografia, observabilidade, custos, acesso e recuperação.
+Um assistente de IA foi utilizado como apoio na análise, implementação,
+documentação e elaboração de testes deste projeto, a partir das orientações
+fornecidas durante o desenvolvimento. As sugestões e alterações devem ser
+revisadas e validadas por pessoas responsáveis antes de uso em produção.
