@@ -9,9 +9,9 @@
     :root { color-scheme: light; --ink: #172545; --muted: #64728e; --border: #e6eaf4; --blue: #4567ed; --purple: #7956e9; --teal: #008b85; }
     * { box-sizing: border-box; }
     body { margin: 0; background: #f5f7fc; color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
-    button, input { font: inherit; }
+    button, input, select { font: inherit; }
     button { cursor: pointer; }
-    button:focus-visible, input:focus-visible { outline: 3px solid #ffbd51; outline-offset: 3px; }
+    button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid #ffbd51; outline-offset: 3px; }
     .shell { max-width: 1220px; margin: auto; padding: 0 28px 56px; }
     header { background: #101f45; color: #fff; }
     .header-inner { max-width: 1220px; margin: auto; padding: 18px 28px; display: flex; align-items: center; justify-content: space-between; gap: 20px; }
@@ -57,7 +57,8 @@
     .upload-card, .overview-card, .history-card, .details-card, .about-card { padding: 24px; }
     .upload-zone { margin-top: 18px; padding: 20px; background: #f8faff; border: 1.5px dashed #b6c4ee; border-radius: 13px; }
     .upload-zone label { display: block; font-weight: 700; margin-bottom: 7px; }
-    .upload-zone input { width: 100%; color: #52627e; font-size: 13px; }
+    .upload-zone select { width: 100%; padding: 9px; margin-bottom: 14px; border: 1px solid #ced8f0; border-radius: 8px; background: #fff; color: var(--ink); }
+    .upload-zone input { width: 100%; min-width: 0; color: #52627e; font-size: 13px; }
     .upload-zone input::file-selector-button { border: 0; border-radius: 8px; background: #e8edff; color: #405aca; padding: 8px 11px; font-weight: 700; margin-right: 10px; cursor: pointer; }
     .primary { margin-top: 14px; border: 0; border-radius: 9px; background: linear-gradient(100deg,#4a69e8,#7759e9); padding: 10px 17px; color: #fff; font-weight: 750; }
     .primary:disabled { opacity: .6; cursor: wait; }
@@ -79,9 +80,24 @@
     td { font-size: 13px; }
     .status { display: inline-block; border-radius: 999px; padding: 4px 9px; background: #e9edff; color: #5165c8; font-size: 11px; font-weight: 750; }
     .status.concluido { background: #dff6ec; color: #128267; }
-    .status.falhou, .status.tentando_novamente { background: #ffede7; color: #b35335; }
+    .status.falhou, .status.tentando_novamente, .status.na_dlq, .status.interrompido { background: #ffede7; color: #b35335; }
     .status.concluido_com_erros { background: #fff2d9; color: #a9690e; }
     .link-button { padding: 5px 9px; color: #4a61d2; background: #eef1ff; border: 0; border-radius: 7px; font-weight: 700; }
+    .link-button + .link-button { margin-left: 5px; }
+    .insights-card { padding: 24px; margin-top: 18px; }
+    .insights-stats { display: grid; grid-template-columns: repeat(4,1fr); gap: 12px; }
+    .insight { padding: 17px; border-radius: 13px; background: #f0f3ff; }
+    .insight:nth-child(2) { background: #e6f8f2; }
+    .insight:nth-child(3) { background: #fff2df; }
+    .insight:nth-child(4) { background: #f6eafd; }
+    .insight span { display: block; color: #67748c; font-size: 12px; }
+    .insight strong { display: block; margin-top: 6px; font-size: 21px; overflow-wrap: anywhere; }
+    .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 22px; }
+    .chart { border: 1px solid var(--border); border-radius: 13px; padding: 17px; }
+    .bar-row { margin-top: 12px; }
+    .bar-label { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; }
+    .bar-track { height: 8px; margin-top: 6px; background: #eef1f8; border-radius: 9px; overflow: hidden; }
+    .bar-fill { height: 100%; background: linear-gradient(90deg, #6e6ce9, #4bc7b2); border-radius: inherit; }
     pre { max-height: 420px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: #f5f7fd; border-radius: 11px; padding: 15px; color: #465573; font-size: 12px; }
     .about-grid { display: grid; grid-template-columns: repeat(3,1fr); gap: 18px; }
     .about-icon { width: 40px; height: 40px; display: grid; place-items: center; background: #eaefff; color: #5366d9; border-radius: 12px; margin-bottom: 16px; font-weight: 800; }
@@ -91,10 +107,16 @@
     [hidden] { display: none !important; }
     @media (max-width: 760px) {
       .shell { padding: 0 16px 40px; } .header-inner { padding: 15px 16px; } .header-note { display: none; }
-      .hero { align-items: flex-start; flex-direction: column; } .grid, .about-grid { grid-template-columns: 1fr; }
+      .hero { align-items: flex-start; flex-direction: column; } .grid, .about-grid, .charts { grid-template-columns: minmax(0,1fr); }
+      .insights-stats { grid-template-columns: repeat(2,minmax(0,1fr)); }
+      .insight { min-width: 0; overflow-wrap: anywhere; }
       .flow { grid-template-columns: 1fr; gap: 8px; } .stage { display: flex; align-items: center; gap: 12px; padding: 10px 12px; }
       .stage-icon { flex-shrink: 0; margin: 0; } .stage:not(:last-child)::after { content: "↓"; top: auto; right: 16px; bottom: -15px; }
       .flow-progress { display: none; }
+    }
+    @media (max-width: 480px) {
+      .header-inner, .section-heading { flex-wrap: wrap; }
+      .upload-card, .overview-card, .history-card, .details-card, .about-card, .insights-card, .flow-card { padding: 18px; }
     }
     @media (prefers-reduced-motion: reduce) { .flow-progress::after { animation: none; width: 100%; } .stage-icon { animation: none; } }
   </style>
@@ -121,8 +143,8 @@
         <div class="stage"><div class="stage-icon" aria-hidden="true">01</div><div><strong>Envio</strong><small>CSV pelo painel</small></div></div>
         <div class="stage"><div class="stage-icon" aria-hidden="true">02</div><div><strong>Raw</strong><small>Original no S3</small></div></div>
         <div class="stage"><div class="stage-icon" aria-hidden="true">03</div><div><strong>Fila</strong><small>Evento na SQS</small></div></div>
-        <div class="stage"><div class="stage-icon" aria-hidden="true">04</div><div><strong>Processamento</strong><small>Validação na Lambda</small></div></div>
-        <div class="stage"><div class="stage-icon" aria-hidden="true">05</div><div><strong>Dados prontos</strong><small>Parquet no S3</small></div></div>
+        <div class="stage"><div class="stage-icon" aria-hidden="true">04</div><div><strong>Processamento</strong><small>Validação no backend</small></div></div>
+        <div class="stage"><div class="stage-icon" aria-hidden="true">05</div><div><strong>Dados prontos</strong><small>Parquet e curated</small></div></div>
       </div>
       <div class="flow-progress" aria-hidden="true"></div>
     </section>
@@ -130,7 +152,11 @@
       <section class="card upload-card">
         <div class="eyebrow">Comece por aqui</div><h2>Nova ingestão</h2><p class="muted">Selecione um arquivo para acompanhar sua transformação.</p>
         <form id="upload">
-          <div class="upload-zone"><label for="file">Escolha um arquivo CSV</label><input id="file" type="file" accept=".csv,text/csv" required><p class="hint">UTF-8 · até 10 MiB · colunas: id,nome,cidade</p></div>
+          <div class="upload-zone">
+            <label for="dataset">Tipo de dados</label><select id="dataset"><option value="clientes">Clientes</option><option value="pedidos">Pedidos</option></select>
+            <label for="file">Escolha um arquivo CSV</label><input id="file" type="file" accept=".csv,text/csv" required>
+            <p class="hint" id="schema-hint">UTF-8 · até 10 MiB · colunas: id,nome,cidade</p>
+          </div>
           <button class="primary" type="submit">Enviar arquivo →</button>
         </form>
         <p id="message" role="status"></p>
@@ -143,8 +169,24 @@
           <div class="stat"><strong id="dlq">—</strong><span>na fila de falhas</span></div>
         </div>
         <p class="hint" id="queue-note" role="status">Contagens das filas são aproximadas.</p>
+        <button id="retry-dlq" class="link-button" type="button">Reprocessar uma falha</button>
+        <p class="hint" id="retry-message" role="status"></p>
       </section>
     </div>
+    <section class="card insights-card" aria-labelledby="insights-title">
+      <div class="section-heading"><div><div class="eyebrow">Camada curated · DuckDB</div><h2 id="insights-title">Vendas em perspectiva</h2><p class="muted">Pedidos entram nos indicadores quando o cliente correspondente estiver disponível.</p></div></div>
+      <div class="insights-stats">
+        <div class="insight"><span>Receita</span><strong id="revenue">—</strong></div>
+        <div class="insight"><span>Pedidos relacionados</span><strong id="orders">—</strong></div>
+        <div class="insight"><span>Ticket médio</span><strong id="average">—</strong></div>
+        <div class="insight"><span>Pedidos aguardando cliente</span><strong id="pending">—</strong></div>
+      </div>
+      <p class="hint" id="quality" role="status">Carregando indicadores...</p>
+      <div class="charts">
+        <div class="chart"><h3>Pedidos por cidade</h3><div id="city-chart" aria-label="Pedidos por cidade"></div></div>
+        <div class="chart"><h3>Pedidos por data</h3><div id="date-chart" aria-label="Pedidos por data"></div></div>
+      </div>
+    </section>
     <section class="card history-card">
       <div class="section-heading"><div><h2>Histórico de ingestões</h2><p class="muted">A atualização acontece automaticamente a cada 5 segundos.</p></div></div>
       <div class="table-wrap"><table>
@@ -158,14 +200,14 @@
     <div class="hero"><div><div class="eyebrow">Por trás do laboratório</div><h1>Um Data Lake, passo a passo.</h1><p class="muted">Entenda como serviços de dados trabalham juntos nesta simulação.</p></div></div>
     <div class="about-grid">
       <article class="card about-card"><div class="about-icon" aria-hidden="true">01</div><h3>O que é este projeto?</h3><p>Um laboratório local para explorar a ingestão orientada a eventos. O LocalStack simula serviços AWS, sem criar recursos em uma conta AWS.</p></article>
-      <article class="card about-card"><div class="about-icon" aria-hidden="true">02</div><h3>Como os dados fluem?</h3><p>O CSV original chega ao S3 raw. Um evento passa pela SQS e aciona uma Lambda, que valida as linhas e grava os dados válidos em Parquet.</p></article>
-      <article class="card about-card"><div class="about-icon" aria-hidden="true">03</div><h3>E quando algo falha?</h3><p>Linhas inválidas vão para quarentena. Falhas de infraestrutura são reenviadas e podem chegar à fila de falhas (DLQ), que deve ser investigada.</p></article>
+      <article class="card about-card"><div class="about-icon" aria-hidden="true">02</div><h3>Como os dados fluem?</h3><p>O CSV chega ao S3 raw. Um evento passa pela SQS e aciona a Lambda; o backend valida, transforma e relaciona clientes e pedidos em Parquet.</p></article>
+      <article class="card about-card"><div class="about-icon" aria-hidden="true">03</div><h3>E quando algo falha?</h3><p>Linhas inválidas vão para quarentena. Falhas podem ser reenviadas pela DLQ ou pelo histórico, após investigação.</p></article>
     </div>
     <div class="card about-card" style="margin-top:18px">
       <h2>Conceitos em uma visão</h2>
-      <ul><li><strong>Raw:</strong> mantém o arquivo original recebido.</li><li><strong>SQS:</strong> desacopla a chegada do arquivo do processamento.</li><li><strong>Lambda:</strong> valida e transforma o conteúdo.</li><li><strong>Processed:</strong> armazena o resultado em Parquet para uso posterior.</li></ul>
+      <ul><li><strong>Raw:</strong> recebe o arquivo original.</li><li><strong>SQS e Lambda:</strong> encaminham e verificam eventos de ingestão.</li><li><strong>Processed:</strong> guarda arquivos validados em Parquet.</li><li><strong>Curated:</strong> relaciona pedidos a clientes para consultas com DuckDB.</li><li><strong>SQLite:</strong> preserva dados e histórico em um volume local.</li></ul>
     </div>
-    <div class="note"><strong>Ambiente educacional.</strong> A animação é ilustrativa, não representa o estado de uma execução. Os dados são temporários e podem ser perdidos ao reiniciar o LocalStack. Não envie dados pessoais reais.</div>
+    <div class="note"><strong>Ambiente educacional.</strong> A animação é ilustrativa, não representa o estado de uma execução. Os dados persistem no volume local, que pode ser removido pelo usuário. Não envie dados pessoais reais.</div>
     <button id="open-dashboard" class="primary" type="button">Conhecer o painel →</button>
   </section>
 </main>
@@ -174,6 +216,7 @@
   const details = document.getElementById("details");
   const tabs = [...document.querySelectorAll('[role="tab"]')];
   let lastRuns = "";
+  let refreshing = false;
   function activateTab(tab) {
     for (const item of tabs) {
       const active = item === tab;
@@ -203,61 +246,167 @@
     if (!response.ok) throw new Error(data.detail || "Erro na operação");
     return data;
   }
+  function money(value) {
+    const [whole, cents] = value.split(".");
+    return `R$ ${new Intl.NumberFormat("pt-BR").format(BigInt(whole))},${cents}`;
+  }
+  function renderChart(id, items, label) {
+    const chart = document.getElementById(id);
+    chart.replaceChildren();
+    if (!items.length) {
+      chart.textContent = "Ainda não há pedidos relacionados.";
+      chart.className = "muted";
+      return;
+    }
+    chart.className = "";
+    const max = Math.max(...items.map(item => item.pedidos));
+    for (const item of items) {
+      const row = document.createElement("div");
+      row.className = "bar-row";
+      const heading = document.createElement("div");
+      heading.className = "bar-label";
+      const name = document.createElement("span");
+      name.textContent = label(item);
+      const value = document.createElement("strong");
+      value.textContent = `${item.pedidos} · ${money(item.receita)}`;
+      heading.append(name, value);
+      const track = document.createElement("div");
+      track.className = "bar-track";
+      track.setAttribute("aria-hidden", "true");
+      const fill = document.createElement("div");
+      fill.className = "bar-fill";
+      fill.style.width = `${item.pedidos / max * 100}%`;
+      track.append(fill);
+      row.append(heading, track);
+      chart.append(row);
+    }
+  }
+  function renderRuns(runs) {
+    const signature = JSON.stringify(runs);
+    if (signature === lastRuns) return;
+    lastRuns = signature;
+    const body = document.getElementById("runs");
+    body.replaceChildren();
+    if (!runs.length) {
+      const cell = body.insertRow().insertCell();
+      cell.colSpan = 5;
+      cell.textContent = "Nenhuma ingestão ainda. Envie um CSV para começar.";
+    }
+    for (const run of runs) {
+      const row = body.insertRow();
+      row.insertCell().textContent = `${run.filename} · ${run.dataset}`;
+      row.insertCell().textContent = new Date(run.created_at).toLocaleString("pt-BR");
+      const badge = document.createElement("span");
+      badge.classList.add("status");
+      if (["concluido", "concluido_com_erros", "falhou", "tentando_novamente", "na_dlq", "interrompido"].includes(run.status)) badge.classList.add(run.status);
+      badge.textContent = run.status.replaceAll("_", " ");
+      row.insertCell().append(badge);
+      row.insertCell().textContent = run.valid_rows === undefined ? "—" : `${run.valid_rows} / ${run.invalid_rows}`;
+      const cell = row.insertCell();
+      const button = document.createElement("button");
+      button.className = "link-button";
+      button.textContent = "Ver detalhes";
+      button.onclick = async () => {
+        try {
+          const status = await request(`/api/ingestions/${run.id}`);
+          if (["concluido", "concluido_com_erros"].includes(status.status)) {
+            status.preview = (await request(`/api/ingestions/${run.id}/preview`)).rows;
+          }
+          details.textContent = JSON.stringify(status, null, 2);
+        } catch (error) { details.textContent = error.message; }
+      };
+      cell.append(button);
+      if (["na_dlq", "interrompido"].includes(run.status)) {
+        const retry = document.createElement("button");
+        retry.className = "link-button";
+        retry.textContent = "Reprocessar";
+        retry.onclick = async () => {
+          retry.disabled = true;
+          try {
+            await request(`/api/ingestions/${run.id}/retry`, {method: "POST"});
+            details.textContent = `Ingestão ${run.id} reenviada.`;
+            await refresh();
+          } catch (error) { details.textContent = error.message; }
+          finally { retry.disabled = false; }
+        };
+        cell.append(retry);
+      }
+    }
+  }
   async function refresh() {
+    if (refreshing) return;
+    refreshing = true;
     try {
-      const [runs, queues] = await Promise.all([request("/api/ingestions"), request("/api/queues")]);
-      document.getElementById("total").textContent = runs.length;
-      document.getElementById("waiting").textContent = queues["lake-file-events"].waiting;
-      document.getElementById("dlq").textContent = queues["lake-file-events-dlq"].waiting;
-      document.getElementById("queue-note").textContent = "Contagens das filas são aproximadas.";
-      const signature = JSON.stringify(runs);
-      if (signature === lastRuns) return;
-      lastRuns = signature;
-      const body = document.getElementById("runs");
-      body.replaceChildren();
-      if (!runs.length) {
+      const [runs, queues, metrics] = await Promise.allSettled([
+        request("/api/ingestions"), request("/api/queues"), request("/api/metrics")
+      ]);
+      if (runs.status === "fulfilled") {
+        document.getElementById("total").textContent = runs.value.length;
+        renderRuns(runs.value);
+      } else {
+        document.getElementById("total").textContent = "—";
+        lastRuns = "";
+        const body = document.getElementById("runs");
+        body.replaceChildren();
         const cell = body.insertRow().insertCell();
         cell.colSpan = 5;
-        cell.textContent = "Nenhuma ingestão ainda. Envie um CSV para começar.";
+        cell.textContent = `Não foi possível consultar o histórico: ${runs.reason.message}`;
       }
-      for (const run of runs) {
-        const row = body.insertRow();
-        row.insertCell().textContent = run.filename;
-        row.insertCell().textContent = new Date(run.created_at).toLocaleString("pt-BR");
-        const badge = document.createElement("span");
-        badge.classList.add("status");
-        if (["concluido", "concluido_com_erros", "falhou", "tentando_novamente"].includes(run.status)) badge.classList.add(run.status);
-        badge.textContent = run.status.replaceAll("_", " ");
-        row.insertCell().append(badge);
-        row.insertCell().textContent = run.valid_rows === undefined ? "—" : `${run.valid_rows} / ${run.invalid_rows}`;
-        const button = document.createElement("button");
-        button.className = "link-button";
-        button.textContent = "Ver detalhes";
-        button.onclick = async () => {
-          try {
-            const status = await request(`/api/ingestions/${run.id}`);
-            if (["concluido", "concluido_com_erros"].includes(status.status)) {
-              status.preview = (await request(`/api/ingestions/${run.id}/preview`)).rows;
-            }
-            details.textContent = JSON.stringify(status, null, 2);
-          } catch (error) { details.textContent = error.message; }
-        };
-        row.insertCell().append(button);
+      if (queues.status === "fulfilled") {
+        document.getElementById("waiting").textContent = queues.value["lake-file-events"].waiting;
+        document.getElementById("dlq").textContent = queues.value["lake-file-events-dlq"].waiting;
+        document.getElementById("queue-note").textContent = "Contagens das filas são aproximadas.";
+      } else {
+        document.getElementById("waiting").textContent = "—";
+        document.getElementById("dlq").textContent = "—";
+        document.getElementById("queue-note").textContent = `Não foi possível consultar as filas: ${queues.reason.message}`;
       }
-    } catch (error) { document.getElementById("queue-note").textContent = `Não foi possível atualizar: ${error.message}`; }
+      if (metrics.status === "fulfilled") {
+        const data = metrics.value;
+        document.getElementById("revenue").textContent = money(data.receita);
+        document.getElementById("orders").textContent = data.pedidos;
+        document.getElementById("average").textContent = money(data.ticket_medio);
+        document.getElementById("pending").textContent = data.pedidos_pendentes;
+        document.getElementById("quality").textContent = `Clientes: ${data.clientes} · Linhas válidas: ${data.linhas_validas} · Inválidas: ${data.linhas_invalidas} · Pedidos duplicados: ${data.pedidos_duplicados}`;
+        renderChart("city-chart", data.por_cidade, item => item.cidade);
+        renderChart("date-chart", data.por_data, item => item.data.split("-").reverse().join("/"));
+      } else {
+        for (const id of ["revenue", "orders", "average", "pending"]) document.getElementById(id).textContent = "—";
+        for (const id of ["city-chart", "date-chart"]) document.getElementById(id).textContent = "Indicadores indisponíveis.";
+        document.getElementById("quality").textContent = `Não foi possível consultar indicadores: ${metrics.reason.message}`;
+      }
+    } finally { refreshing = false; }
   }
+  function updateSchema() {
+    const schema = document.getElementById("dataset").value === "pedidos" ? "id,cliente_id,data,valor" : "id,nome,cidade";
+    document.getElementById("schema-hint").textContent = `UTF-8 · até 10 MiB · colunas: ${schema}`;
+  }
+  document.getElementById("dataset").addEventListener("change", updateSchema);
   document.getElementById("upload").onsubmit = async event => {
     event.preventDefault();
     const button = event.target.querySelector('button[type="submit"]');
     const data = new FormData();
     data.append("file", document.getElementById("file").files[0]);
+    data.append("dataset", document.getElementById("dataset").value);
     button.disabled = true;
     try {
       const run = await request("/api/ingestions", {method: "POST", body: data});
       message.textContent = `Ingestão ${run.id} recebida.`;
       event.target.reset();
+      updateSchema();
       await refresh();
     } catch (error) { message.textContent = error.message; }
+    finally { button.disabled = false; }
+  };
+  document.getElementById("retry-dlq").onclick = async event => {
+    const button = event.currentTarget;
+    const result = document.getElementById("retry-message");
+    button.disabled = true;
+    try {
+      const response = await request("/api/queues/dlq/retry", {method: "POST"});
+      result.textContent = response.message;
+      await refresh();
+    } catch (error) { result.textContent = error.message; }
     finally { button.disabled = false; }
   };
   refresh();

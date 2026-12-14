@@ -1,0 +1,10 @@
+[run]
+source =
+    backend
+    lambda
+    pipeline
+
+[report]
+fail_under = 95
+precision = 2
+show_missing = True

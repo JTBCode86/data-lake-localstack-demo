@@ -21,7 +21,7 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements-test.txt
-      - run: python -m pytest -q
+      - run: python -m pytest -q --cov
 
   integration:
     name: Integration
@@ -68,6 +68,82 @@ jobs:
             sleep 2
           done
           test "$status" = "falhou"
+
+          wait_status() {
+            local run_id="$1" expected="$2" response status
+            for i in $(seq 1 90); do
+              response="$(curl -fsS "http://127.0.0.1:8000/api/ingestions/$run_id")"
+              status="$(python -c 'import json,sys; print(json.load(sys.stdin)["status"])' <<< "$response")"
+              if [ "$status" = "$expected" ]; then return 0; fi
+              if [ "$status" = "falhou" ] || [ "$status" = "na_dlq" ]; then echo "$response"; return 1; fi
+              sleep 2
+            done
+            echo "Timed out waiting for $run_id: $response"
+            return 1
+          }
+
+          response="$(curl -fsS -F 'dataset=pedidos' -F 'file=@examples/pedidos.csv' http://127.0.0.1:8000/api/ingestions)"
+          order_id="$(python -c 'import json,sys; print(json.load(sys.stdin)["id"])' <<< "$response")"
+          wait_status "$order_id" concluido
+          curl -fsS http://127.0.0.1:8000/api/metrics | python -c 'import json,sys; m=json.load(sys.stdin); assert (m["pedidos"],m["pedidos_pendentes"],m["receita"]) == (2,1,"200.40"), m'
+          response="$(curl -fsS -F 'dataset=pedidos' -F 'file=@examples/pedidos.csv' http://127.0.0.1:8000/api/ingestions)"
+          duplicate_id="$(python -c 'import json,sys; print(json.load(sys.stdin)["id"])' <<< "$response")"
+          wait_status "$duplicate_id" concluido
+          curl -fsS "http://127.0.0.1:8000/api/ingestions/$duplicate_id" | python -c 'import json,sys; assert json.load(sys.stdin)["duplicate_rows"] == 3'
+          printf 'id,cliente_id,data,valor\n101,1,2026-01-10,121.00\n' > "$invalid"
+          response="$(curl -fsS -F 'dataset=pedidos' -F "file=@$invalid;filename=pedidos.csv" http://127.0.0.1:8000/api/ingestions)"
+          conflict_id="$(python -c 'import json,sys; print(json.load(sys.stdin)["id"])' <<< "$response")"
+          wait_status "$conflict_id" concluido_com_erros
+          curl -fsS "http://127.0.0.1:8000/api/ingestions/$conflict_id" | python -c 'import json,sys; r=json.load(sys.stdin); assert r["invalid_rows"] == 1 and r["errors"][0]["line"] == 2, r'
+
+          # Force a Lambda infrastructure error and reprocess the real DLQ message.
+          queue_url="$(docker compose exec -T localstack awslocal sqs get-queue-url --queue-name lake-file-events --query QueueUrl --output text)"
+          docker compose exec -T localstack awslocal sqs set-queue-attributes --queue-url "$queue_url" --attributes VisibilityTimeout=3
+          good_env='Variables={PROCESSED_BUCKET=lake-processed,AWS_DEFAULT_REGION=us-east-1,AWS_ENDPOINT_URL=http://localstack:4566,BACKEND_URL=http://backend:8000}'
+          bad_env='Variables={PROCESSED_BUCKET=bucket-inexistente,AWS_DEFAULT_REGION=us-east-1,AWS_ENDPOINT_URL=http://localstack:4566,BACKEND_URL=http://backend:8000}'
+          docker compose exec -T localstack awslocal lambda update-function-configuration --function-name lake-file-processor --environment "$bad_env" >/dev/null
+          docker compose exec -T localstack awslocal lambda wait function-updated --function-name lake-file-processor
+          response="$(curl -fsS -F 'file=@examples/clientes.csv' http://127.0.0.1:8000/api/ingestions)"
+          failed_id="$(python -c 'import json,sys; print(json.load(sys.stdin)["id"])' <<< "$response")"
+          wait_status "$failed_id" na_dlq
+          docker compose exec -T localstack awslocal lambda update-function-configuration --function-name lake-file-processor --environment "$good_env" >/dev/null
+          docker compose exec -T localstack awslocal lambda wait function-updated --function-name lake-file-processor
+          moved=0
+          for i in $(seq 1 30); do
+            if curl -fsS -X POST http://127.0.0.1:8000/api/queues/dlq/retry >/dev/null; then moved=1; break; fi
+            sleep 2
+          done
+          test "$moved" = 1
+          wait_status "$failed_id" concluido
+          curl -fsS "http://127.0.0.1:8000/api/ingestions/$failed_id" | python -c 'import json,sys; r=json.load(sys.stdin); assert len(r["failure_history"]) >= 3, r'
+          docker compose exec -T localstack awslocal sqs set-queue-attributes --queue-url "$queue_url" --attributes VisibilityTimeout=720
+
+          # Simulate a queued ingestion lost when the free LocalStack instance restarts.
+          docker compose exec -T localstack awslocal s3api put-bucket-notification-configuration --bucket lake-raw --notification-configuration '{}'
+          response="$(curl -fsS -F 'file=@examples/clientes.csv' http://127.0.0.1:8000/api/ingestions)"
+          interrupted_id="$(python -c 'import json,sys; print(json.load(sys.stdin)["id"])' <<< "$response")"
+          wait_status "$interrupted_id" recebido
+          docker compose restart localstack
+          ready=0
+          for i in $(seq 1 120); do
+            if curl -fsS --max-time 5 http://127.0.0.1:8000/api/health >/dev/null; then ready=1; break; fi
+            sleep 2
+          done
+          test "$ready" = 1
+          wait_status "$interrupted_id" interrompido
+          curl -fsS "http://127.0.0.1:8000/api/ingestions/$interrupted_id" | python -c 'import json,sys; r=json.load(sys.stdin); assert r["failure_history"] and r["failure_history"][-1]["attempt"] == 0, r'
+          docker compose exec -T localstack awslocal s3api head-object --bucket lake-processed --key curated/pedidos.parquet >/dev/null
+          curl -fsS -X POST "http://127.0.0.1:8000/api/ingestions/$interrupted_id/retry" >/dev/null
+          wait_status "$interrupted_id" concluido
+          docker compose restart backend
+          ready=0
+          for i in $(seq 1 60); do
+            if curl -fsS --max-time 5 http://127.0.0.1:8000/api/health >/dev/null; then ready=1; break; fi
+            sleep 2
+          done
+          test "$ready" = 1
+          curl -fsS http://127.0.0.1:8000/api/metrics | python -c 'import json,sys; m=json.load(sys.stdin); assert (m["pedidos"],m["pedidos_pendentes"],m["receita"]) == (2,1,"200.40"), m'
+          curl -fsS "http://127.0.0.1:8000/api/ingestions/$interrupted_id" | python -c 'import json,sys; r=json.load(sys.stdin); assert r["status"] == "concluido" and r["failure_history"], r'
       - name: Print logs on failure
         if: failure()
         run: |

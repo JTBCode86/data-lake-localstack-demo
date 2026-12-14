@@ -9,7 +9,6 @@ services:
 
   localstack:
     image: localstack/localstack:3.8.1
-    container_name: datalake-localstack
     ports:
       - "127.0.0.1:4566:4566"
     environment:
@@ -34,8 +33,12 @@ services:
       AWS_SECRET_ACCESS_KEY: test
       AWS_DEFAULT_REGION: us-east-1
       AWS_ENDPOINT_URL: http://localstack:4566
+      DATA_LAKE_DB: /data/lake.sqlite
     depends_on:
       - localstack
+    volumes:
+      - "lake-data:/data"
 
 volumes:
   lambda-package:
+  lake-data:

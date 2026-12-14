@@ -1,26 +1,29 @@
 # Data Lake Lab
 
 [![CI](https://github.com/JTBCode86/data-lake-localstack-demo/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/JTBCode86/data-lake-localstack-demo/actions/workflows/ci.yml)
+[![Cobertura Python mínima de 95%](https://img.shields.io/badge/cobertura_Python-m%C3%ADnimo%2095%25-2ea44f)](https://github.com/JTBCode86/data-lake-localstack-demo/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/JTBCode86/data-lake-localstack-demo?label=release)](https://github.com/JTBCode86/data-lake-localstack-demo/releases)
 ![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![LocalStack 3.8.1](https://img.shields.io/badge/LocalStack-3.8.1-5433FF)
 ![Parquet](https://img.shields.io/badge/formato-Parquet-50ABF1)
+![SQLite](https://img.shields.io/badge/estado-SQLite-003B57?logo=sqlite)
+![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?logo=fastapi&logoColor=white)
 [![GHCR](https://img.shields.io/badge/package-GHCR-2496ED?logo=docker&logoColor=white)](https://github.com/users/JTBCode86/packages/container/package/data-lake-localstack-demo)
 
 ## Descrição
 
 Um laboratório local e didático para acompanhar a ingestão de dados orientada
-a eventos. A interface permite enviar um CSV, acompanhar seu processamento e
-consultar uma prévia do resultado. O LocalStack simula os serviços AWS; o
-projeto não cria recursos em uma conta AWS.
+a eventos. A interface recebe CSVs fictícios de clientes e pedidos, acompanha
+ingestões e apresenta indicadores de vendas. O LocalStack simula os serviços
+AWS; o projeto não cria recursos em uma conta AWS.
 
-O fluxo preserva o arquivo original enquanto o ambiente está em execução, valida
-suas linhas e gera uma versão em Parquet. A aplicação também mostra estados de
-ingestão, erros e contagens aproximadas das filas.
+O pipeline valida os arquivos, gera Parquet e relaciona os pedidos aos clientes
+na camada `curated`. O SQLite preserva originais, resultados e histórico em um
+volume local; o DuckDB consulta os dados para alimentar o painel.
 
 ## Arquitetura
 
-![Animação ilustrativa: painel e API enviam o CSV ao S3 raw; SQS aciona a Lambda, que grava Parquet no S3 processed. Falhas podem ir à DLQ e linhas inválidas à quarentena.](docs/images/arquitetura.gif)
+![Animação ilustrativa: painel e API salvam CSV no SQLite e no S3 raw; SQS aciona a Lambda, o backend processa os dados e gera Parquet e curated. Falhas vão à DLQ e linhas inválidas à quarentena.](docs/images/arquitetura.gif)
 
 O fluxo acima é **ilustrativo**: a animação não representa o estado de uma
 ingestão específica. Os estados reais aparecem no painel.
@@ -28,20 +31,33 @@ ingestão específica. Os estados reais aparecem no painel.
 ```mermaid
 flowchart LR
     U[Painel web] --> API[FastAPI]
-    API -->|CSV| RAW[(S3 raw)]
-    API -->|Estado e prévia| OUT[(S3 processed)]
+    API -->|Originais, estado e resultados| DB[(SQLite em volume)]
+    API -->|Espelha CSV| RAW[(S3 raw)]
     RAW -->|ObjectCreated| Q[SQS]
     Q -->|Evento| L[Lambda]
     Q -->|Após tentativas| DLQ[Fila de falhas]
-    L -->|Dados válidos em Parquet| OUT
-    L -->|Linhas inválidas| QUAR[Quarentena no S3]
+    L -->|Verifica arquivo e encaminha| API
+    API -->|Processed e curated em Parquet| OUT[(S3 processed)]
+    API -->|Linhas inválidas| QUAR[Quarentena no S3]
+    DB -->|Curated| DUCK[Consultas DuckDB]
+    DUCK -->|Indicadores| U
 ```
 
-1. A API registra uma ingestão e salva o CSV original em `lake-raw`.
+1. A API registra a ingestão e o CSV no SQLite e espelha o original em `lake-raw`.
 2. O S3 envia um evento à SQS; a fila aciona a Lambda de forma assíncrona.
-3. A Lambda valida o conteúdo, grava as linhas válidas em Parquet e registra
-   eventuais linhas inválidas na quarentena.
-4. A API consulta os estados e disponibiliza uma prévia para o painel.
+3. A Lambda lê o objeto e envia ao backend sua localização e seu SHA-256. O
+   backend confere o original persistido, valida o CSV e aplica os dados em
+   transação no SQLite. Reentregas de uma ingestão já aplicada não a reaplicam.
+4. O backend gera Parquet por ingestão e uma visão `curated` de pedidos com
+   clientes. Ele espelha resultados, quarentena e estados em `lake-processed`.
+   O painel consulta o Parquet `curated` com DuckDB para exibir os indicadores.
+
+Quando o LocalStack perde seu estado, a próxima consulta de saúde ou filas, ou
+um novo envio, restaura os arquivos do SQLite para o S3 simulado. Ingestões em
+andamento passam a `interrompido` e podem ser reenviadas manualmente pelo
+histórico. Ao reiniciar o backend, ingestões abertas também são interrompidas e
+o espelho é reconciliado na próxima verificação. As filas SQS em si **não** são
+persistidas.
 
 Uploads diretos em `lake-raw` fora do painel continuam gerando metadados do
 evento em `lake-processed/events/`, mas não iniciam a transformação vinculada
@@ -51,18 +67,18 @@ a uma ingestão do painel.
 
 | Escolha | Benefício | Contrapartida |
 | --- | --- | --- |
-| LocalStack em vez de AWS | Executa localmente, sem conta AWS. | Não reproduz todas as características ou garantias dos serviços reais; nesta configuração, os dados são temporários. |
-| S3 → SQS → Lambda | Desacopla a chegada do arquivo do processamento. | Exige tratar reentregas, falhas e acompanhamento assíncrono; não garante processamento exatamente uma vez. |
-| CSV com esquema fixo | Facilita demonstrar validação e quarentena. | Aceita apenas o esquema de clientes descrito abaixo. |
-| DuckDB e Parquet | Produz um formato colunar adequado a consultas analíticas. | Acrescenta uma dependência e não substitui um catálogo ou mecanismo de consulta distribuído. |
-| Estados em objetos S3 | Mantém a demonstração simples, sem banco adicional. | Listar e consultar um objeto por ingestão não é adequado a grandes volumes. |
+| LocalStack em vez de AWS | Executa localmente, sem conta AWS. | Não reproduz todas as características dos serviços reais; as filas são efêmeras. |
+| S3 → SQS → Lambda → backend | Demonstra eventos e desacoplamento. | A transformação ocorre no backend, não na Lambda; reentregas exigem idempotência. |
+| SQLite como fonte durável | Transações protegem a aplicação dos dados e o histórico sobrevive a reinícios. | Projetado para uma única instância local; o volume não é um backup. |
+| CSV com esquemas fixos | Facilita demonstrar validação e quarentena. | Aceita apenas os contratos de clientes e pedidos abaixo. |
+| DuckDB e Parquet | Permite consultas analíticas locais em formato colunar. | A camada `curated` é regenerada a cada ingestão e não é distribuída. |
 
 ## GIFs - Demo
 
-![Demonstração real: navegação pela aba Sobre, visualização do fluxo e consulta à prévia de uma ingestão concluída.](docs/images/demo.gif)
+![Demonstração real: navegação pelo painel, dados de clientes e pedidos e indicadores da camada curated.](docs/images/demo.gif)
 
-A demonstração mostra a navegação e a prévia de uma ingestão já executada com
-dados de exemplo. O fluxo animado no painel é conceitual.
+A demonstração usa dados fictícios realmente processados no ambiente local.
+O fluxo animado no painel é conceitual.
 
 ## Como executar
 
@@ -87,17 +103,28 @@ em <http://localhost:8000/docs>.
 
 ### Enviar dados
 
-No painel, selecione [clientes.csv](examples/clientes.csv) e clique em
-**Enviar arquivo**. O arquivo deve:
+No painel, escolha o tipo de dados, selecione
+[clientes.csv](examples/clientes.csv) ou [pedidos.csv](examples/pedidos.csv) e
+clique em **Enviar arquivo**. Ambos devem estar em UTF-8 e ter entre 1 byte e
+10 MiB. As colunas devem estar exatamente na ordem indicada:
 
-- estar em UTF-8 e ter entre 1 byte e 10 MiB;
-- conter exatamente as colunas `id,nome,cidade`, nessa ordem;
-- ter `id` inteiro positivo de até 64 bits, além de nome e cidade preenchidos.
+| Tipo | Colunas | Regras |
+| --- | --- | --- |
+| Clientes | `id,nome,cidade` | `id` inteiro positivo de até 64 bits; nome e cidade não vazios. Um cliente com o mesmo ID atualiza seus dados. |
+| Pedidos | `id,cliente_id,data,valor` | IDs inteiros positivos de até 64 bits; data `AAAA-MM-DD`; valor positivo com ponto decimal e até duas casas, limitado a `9999999999999999.99`. |
 
-Os dados válidos ficam em `lake-processed/processed/clientes/` em Parquet. As
-linhas inválidas ficam em `lake-processed/quarantine/`; o painel exibe até 20
-erros e uma prévia de até 20 linhas válidas. Cabeçalho ou codificação inválidos
-marcam a ingestão como falha.
+O exemplo de pedidos inclui o cliente `3`, ainda não presente no exemplo de
+clientes: seu pedido fica pendente e entra na `curated` quando esse cliente for
+enviado. Pedidos com o mesmo ID e conteúdo idêntico são ignorados; dados
+divergentes para o mesmo ID são registrados na quarentena. A contagem de linhas
+válidas não inclui duplicados ignorados.
+
+Os resultados ficam em `lake-processed/processed/clientes/` e
+`lake-processed/processed/pedidos/`; a visão relacionada fica em
+`lake-processed/curated/pedidos.parquet`. A quarentena registra número da linha
+e motivo em `lake-processed/quarantine/`. O painel mostra até 20 erros e até
+20 linhas na prévia. Cabeçalho ou codificação inválidos marcam a ingestão como
+falha; o original permanece no SQLite para investigação.
 
 ### Testar e investigar
 
@@ -106,11 +133,15 @@ Para executar os testes Python no Windows:
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python -m pip install -r requirements-test.txt
-.\.venv\Scripts\python -m pytest -q
+.\.venv\Scripts\python -m pytest -q --cov
 ```
 
-A CI também inicia o Compose e testa ingestões válidas e inválidas. Para
-consultar logs e filas:
+O relatório mede cobertura de linhas do código Python do backend, pipeline e
+Lambda. A CI exige **mínimo de 95% agregado**; o JavaScript do frontend não
+integra esse percentual. O selo indica a meta exigida, não uma medição ao vivo;
+o valor apurado aparece nos logs de `Tests`. A CI também inicia o Compose e
+testa ingestões, duplicados e recuperação após reinícios. Para consultar logs e
+filas:
 
 ```powershell
 docker compose logs localstack
@@ -118,42 +149,61 @@ docker compose logs backend
 docker compose exec localstack awslocal sqs list-queues
 ```
 
+Investigue a causa antes de reenviar. **Reprocessar uma falha** move uma
+mensagem disponível da DLQ para a fila principal. Após perda da fila ou
+interrupção, use **Reprocessar** na ingestão correspondente do histórico; o
+original persistido é reenviado. As tentativas e interrupções ficam nos detalhes
+da ingestão. Se o envio funcionar, mas a exclusão da mensagem na DLQ falhar,
+ela poderá ser entregue novamente. A aplicação evita reaplicar os dados.
+
 Para encerrar:
 
 ```powershell
 docker compose down
 ```
 
+O volume `lake-data` permanece após `down`. **`docker compose down -v` remove
+o volume e todos os dados persistidos.** Faça backup antes de removê-lo.
+
 ### Release e imagem
 
-A [release v0.1.0](https://github.com/JTBCode86/data-lake-localstack-demo/releases/tag/v0.1.0)
-publica a imagem `ghcr.io/jtbcode86/data-lake-localstack-demo:v0.1.0`. Ela
-contém apenas o backend e a interface; o ambiente completo também precisa do
-LocalStack e do pacote da Lambda, configurados no Compose.
+As [releases](https://github.com/JTBCode86/data-lake-localstack-demo/releases)
+publicam imagens `ghcr.io/jtbcode86/data-lake-localstack-demo` no GHCR. A imagem
+contém o backend, a interface e o processamento; o ambiente completo também
+precisa do LocalStack, da Lambda e do volume SQLite configurados no Compose.
 
 O workflow de release é acionado por tags `v*` em commits alcançáveis pela
 `main`: ele executa as validações, publica a imagem e cria a GitHub Release.
 
 ## Próximos passos
 
-- Avaliar persistência e recuperação dos dados locais.
-- Adicionar reprocessamento supervisionado de mensagens da DLQ.
-- Fortalecer a idempotência para execuções simultâneas e reentregas.
-- Evoluir os contratos de dados, o catálogo e uma camada `curated`.
-- Ampliar métricas, rastreabilidade e consultas analíticas.
+- Adicionar catálogo e versionamento dos contratos de dados.
+- Implementar backup e restauração supervisionados do volume.
+- Avaliar processamento incremental da camada `curated`.
+- Ampliar observabilidade e rastreamento de falhas.
 
 ## Limitações
 
-- A configuração gratuita usada do LocalStack não preservou o estado após
-  reiniciar: não use arquivos que precisem ser mantidos.
+- O volume SQLite é a fonte durável local; sua exclusão ou corrupção implica
+  perda de dados. Não há backup automático nem replicação.
+- A edição gratuita do LocalStack usada não preserva as filas após reinício.
+  O SQLite permite recuperar ingestões do painel, não mensagens arbitrárias nem
+  uploads externos. A restauração do S3 detecta perda da instância, não a
+  exclusão isolada de objetos.
+- A implementação é para uma instância do backend. O SQLite e a regeneração
+  integral da `curated` não foram projetados para grandes volumes ou escala
+  distribuída. O espelhamento em S3 é assíncrono em relação à transação SQLite:
+  uma falha pode deixar resultados aplicados no banco aguardando reprocessamento
+  do espelho.
 - O projeto é educacional, sem autenticação, autorização, backup ou controles
   completos de produção. As portas são vinculadas a `127.0.0.1`; não exponha o
   painel na rede nem utilize dados pessoais reais.
 - O LocalStack acessa o socket Docker para executar Lambdas, o que concede
   acesso privilegiado ao host.
-- Erros de infraestrutura são reenviados pela SQS e, após três recebimentos,
-  encaminhados para a DLQ. O estado pode permanecer `tentando_novamente` após
-  o envio à DLQ; investigue a fila e os logs.
+- Erros de infraestrutura são reenviados pela SQS e podem chegar à DLQ após
+  três recebimentos. O estado terminal depende de o backend conseguir registrar
+  a tentativa; se ele estiver indisponível, a retomada marca o trabalho aberto
+  como interrompido. Consulte também os logs.
 - Antes de migrar para AWS, revise IAM, criptografia, observabilidade, custos,
   acesso, retenção e recuperação.
 
