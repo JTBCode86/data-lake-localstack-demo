@@ -23,7 +23,7 @@ volume local; o DuckDB consulta os dados para alimentar o painel.
 
 ## 🏗️ Arquitetura
 
-![Animação ilustrativa com três cenários: processamento bem-sucedido, mensagem na DLQ após tentativas malsucedidas e linhas inválidas ou pedidos conflitantes na quarentena.](docs/images/arquitetura.gif)
+![Animação ilustrativa com três cenários: processamento bem-sucedido, mensagem na DLQ após tentativas malsucedidas e linhas inválidas ou pedidos conflitantes na quarentena.](docs/images/arquitetura-v2.gif)
 
 O fluxo acima é **ilustrativo**: os caminhos de DLQ e quarentena são
 alternativos e a animação não representa o estado de uma ingestão específica.
