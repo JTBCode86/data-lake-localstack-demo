@@ -10,7 +10,7 @@
 ![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?logo=fastapi&logoColor=white)
 [![GHCR](https://img.shields.io/badge/package-GHCR-2496ED?logo=docker&logoColor=white)](https://github.com/users/JTBCode86/packages/container/package/data-lake-localstack-demo)
 
-## Descrição
+## 📌 Descrição
 
 Um laboratório local e didático para acompanhar a ingestão de dados orientada
 a eventos. A interface recebe CSVs fictícios de clientes e pedidos, acompanha
@@ -21,7 +21,7 @@ O pipeline valida os arquivos, gera Parquet e relaciona os pedidos aos clientes
 na camada `curated`. O SQLite preserva originais, resultados e histórico em um
 volume local; o DuckDB consulta os dados para alimentar o painel.
 
-## Arquitetura
+## 🏗️ Arquitetura
 
 ![Animação ilustrativa: painel e API salvam CSV no SQLite e no S3 raw; SQS aciona a Lambda, o backend processa os dados e gera Parquet e curated. Falhas vão à DLQ e linhas inválidas à quarentena.](docs/images/arquitetura.gif)
 
@@ -63,7 +63,7 @@ Uploads diretos em `lake-raw` fora do painel continuam gerando metadados do
 evento em `lake-processed/events/`, mas não iniciam a transformação vinculada
 a uma ingestão do painel.
 
-## Trade-offs de arquitetura
+## ⚖️ Trade-offs de arquitetura
 
 | Escolha | Benefício | Contrapartida |
 | --- | --- | --- |
@@ -74,21 +74,21 @@ a uma ingestão do painel.
 | DuckDB e Parquet | Permite consultas analíticas locais em formato colunar. | A camada `curated` é regenerada a cada ingestão e não é distribuída. |
 | Contratos versionados | Identifica as regras aplicadas a cada novo envio. | Novas versões exigem manter o validador anterior para reprocessar históricos. |
 
-## GIFs - Demo
+## 🎬 GIFs - Demo
 
 ![Demonstração real: contratos, indicadores de qualidade e linha do tempo de uma ingestão.](docs/images/demo.gif)
 
 A demonstração usa dados fictícios realmente processados no ambiente local.
 O fluxo animado no painel é conceitual.
 
-## Como executar
+## 🚀 Como executar
 
-### Pré-requisitos
+### 📋 Pré-requisitos
 
 - Docker Desktop em execução.
 - Docker Compose v2 (`docker compose`).
 
-### Iniciar o ambiente
+### ▶️ Iniciar o ambiente
 
 Na raiz do projeto:
 
@@ -98,11 +98,25 @@ docker compose logs -f localstack
 ```
 
 Na primeira execução, aguarde o download das imagens e a mensagem
-`Data lake local inicializado`. Acesse <http://localhost:8000>: **Sobre**
-apresenta o projeto e **Painel** mostra as ingestões. A documentação da API está
-em <http://localhost:8000/docs>.
+`Data lake local inicializado`. Na configuração padrão, acesse
+<http://localhost:8000> e clique em **Painel** no canto superior direito.
+Os cartões **Vendas em perspectiva** e **Saúde das ingestões** aparecem abaixo
+do formulário; envie clientes e pedidos para preencher os indicadores. A
+documentação da API está em <http://localhost:8000/docs>.
 
-### Enviar dados
+Confira os contêineres com `docker compose ps -a`. Na configuração padrão, com
+o projeto Compose chamado `datalake`, os nomes e estados esperados são:
+
+| Contêiner | Estado esperado |
+| --- | --- |
+| `datalake-backend-1` | Em execução; disponibiliza o painel na porta 8000. |
+| `datalake-localstack-1` | Em execução, com estado `healthy`. |
+| `datalake-lambda-package-1` | Finalizado com código `0` após gerar o pacote da Lambda. |
+
+O prefixo dos nomes depende do nome do projeto Compose, normalmente o nome da
+pasta, e pode ser alterado com `-p` ou `COMPOSE_PROJECT_NAME`.
+
+### 📤 Enviar dados
 
 No painel, escolha o tipo de dados, selecione
 [clientes.csv](examples/clientes.csv) ou [pedidos.csv](examples/pedidos.csv) e
@@ -132,7 +146,7 @@ ingestões registram a versão aplicada; ingestões anteriores à introdução d
 campo continuam usando as regras compatíveis da versão 1.0.0. Uma versão não
 reconhecida falha explicitamente.
 
-### Qualidade e observabilidade
+### 📊 Qualidade e observabilidade
 
 O painel apresenta linhas válidas e inválidas, duplicados, taxa de validade,
 tempo médio de processamento e ingestões atualmente com falha ou interrompidas.
@@ -147,7 +161,7 @@ Em **Ver detalhes**, a linha do tempo reúne transições de estado e falhas
 registradas. Ingestões anteriores a esta funcionalidade não têm eventos
 retroativos nem tempo calculado; indicadores sem dados são exibidos como `—`.
 
-### Testar e investigar
+### 🧪 Testar e investigar
 
 Para executar os testes Python no Windows:
 
@@ -196,7 +210,7 @@ docker compose down
 O volume `lake-data` permanece após `down`. **`docker compose down -v` remove
 o volume e todos os dados persistidos.** Faça backup antes de removê-lo.
 
-### Backup e restauração manuais
+### 💾 Backup e restauração manuais
 
 O backup contém os dados originais e históricos em texto claro. Guarde-o em
 local seguro e faça uma cópia fora do disco da aplicação. Os comandos abaixo
@@ -226,7 +240,7 @@ auxiliares SQLite pendentes. Ao iniciar, a geração do espelho muda e os dados
 persistidos são reconciliados com o S3. O espelho não remove objetos avulsos
 que já existam no S3; o procedimento não recupera mensagens arbitrárias da fila.
 
-### Caminho para AWS
+### ☁️ Caminho para AWS
 
 Este é um plano, não uma implantação pronta: o projeto usa endpoints locais,
 SQLite e acesso interno ao backend, que precisam ser adaptados antes da migração.
@@ -247,7 +261,7 @@ na região escolhida com a calculadora da AWS; configure orçamentos e alertas.
 Valide as escolhas e limites em uma conta de teste antes de qualquer produção.
 Nenhum recurso AWS é criado por este repositório.
 
-### Release e imagem
+### 📦 Release e imagem
 
 As [releases](https://github.com/JTBCode86/data-lake-localstack-demo/releases)
 publicam imagens `ghcr.io/jtbcode86/data-lake-localstack-demo` no GHCR. A imagem
@@ -257,12 +271,12 @@ precisa do LocalStack, da Lambda e do volume SQLite configurados no Compose.
 O workflow de release é acionado por tags `v*` em commits alcançáveis pela
 `main`: ele executa as validações, publica a imagem e cria a GitHub Release.
 
-## Próximos passos
+## 🧭 Próximos passos
 
 - Avaliar processamento incremental da camada `curated`.
 - Avaliar métricas externas, alertas e monitoramento distribuído.
 
-## Limitações
+## ⚠️ Limitações
 
 - O volume SQLite é a fonte durável local; sua exclusão ou corrupção implica
   perda de dados desde o último backup. Não há backup automático nem replicação.
@@ -287,7 +301,7 @@ O workflow de release é acionado por tags `v*` em commits alcançáveis pela
 - Antes de migrar para AWS, revise IAM, criptografia, observabilidade, custos,
   acesso, retenção e recuperação.
 
-## Utilização de IA
+## 🤖 Utilização de IA
 
 Um assistente de IA foi utilizado como apoio na análise, implementação,
 documentação e elaboração de testes deste projeto, a partir das orientações
