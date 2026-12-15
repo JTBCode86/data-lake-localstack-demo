@@ -20,6 +20,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from backend import store
+from pipeline.transform import CONTRACTS
 
 
 logger = logging.getLogger(__name__)
@@ -141,6 +142,11 @@ def health():
     return {"status": "ok"}
 
 
+@app.get("/api/contracts")
+def contracts():
+    return CONTRACTS
+
+
 @app.get("/api/queues")
 def queues():
     try:
@@ -229,6 +235,7 @@ async def upload(file: UploadFile = File(...), dataset: Literal["clientes", "ped
         "created_at": datetime.now(timezone.utc).isoformat(),
         "status": "recebido",
         "dataset": dataset,
+        "contract_version": CONTRACTS[dataset]["version"],
         "source_key": f"uploads/{run_id}/{dataset}.csv",
         "size": len(content),
     }
@@ -255,6 +262,7 @@ def list_ingestions():
 def get_ingestion(run_id: UUID):
     details = read_run(run_id)["details"]
     details["failure_history"] = store.failures(run_id)
+    details["events"] = store.events(run_id)
     return details
 
 
@@ -308,6 +316,9 @@ def metrics():
 
 def calculate_metrics():
     statuses = store.list_details()
+    valid = sum(item.get("valid_rows", 0) for item in statuses)
+    invalid = sum(item.get("invalid_rows", 0) for item in statuses)
+    durations = [item["duration_ms"] for item in statuses if "duration_ms" in item]
     result = {
         "clientes": store.customer_count(),
         "pedidos": 0,
@@ -316,9 +327,12 @@ def calculate_metrics():
         "ticket_medio": "0.00",
         "por_cidade": [],
         "por_data": [],
-        "linhas_validas": sum(item.get("valid_rows", 0) for item in statuses),
-        "linhas_invalidas": sum(item.get("invalid_rows", 0) for item in statuses),
+        "linhas_validas": valid,
+        "linhas_invalidas": invalid,
         "pedidos_duplicados": sum(item.get("duplicate_rows", 0) for item in statuses),
+        "taxa_validas": round(valid * 100 / (valid + invalid), 1) if valid + invalid else None,
+        "ingestoes_com_falha": sum(item["status"] in ("falhou", "na_dlq", "interrompido") for item in statuses),
+        "duracao_media_ms": round(sum(durations) / len(durations)) if durations else None,
     }
     content = store.curated()
     if content is None:

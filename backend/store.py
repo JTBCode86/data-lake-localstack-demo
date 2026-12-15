@@ -9,13 +9,13 @@ from uuid import uuid4
 
 from pipeline.transform import (
     CLIENT_TYPES,
+    LEGACY_CONTRACT_VERSION,
     FIELDS,
     ORDER_FIELDS,
     ORDER_TYPES,
     InvalidData,
     parquet_bytes,
-    parse_csv,
-    parse_orders_csv,
+    parse_contract,
 )
 
 
@@ -34,7 +34,7 @@ RECOVERABLE = {"interrompido", "na_dlq"}
 
 @contextmanager
 def connect():
-    path = Path(os.environ.get("DATA_LAKE_DB") or Path("data") / "data-lake.sqlite")
+    path = database_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(path, timeout=30)
     connection.row_factory = sqlite3.Row
@@ -43,6 +43,10 @@ def connect():
             yield connection
     finally:
         connection.close()
+
+
+def database_path():
+    return Path(os.environ.get("DATA_LAKE_DB") or Path("data") / "data-lake.sqlite")
 
 
 def initialize():
@@ -78,6 +82,12 @@ def initialize():
                 attempt INTEGER NOT NULL,
                 error TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS ingestion_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ingestion_id TEXT NOT NULL,
+                recorded_at TEXT NOT NULL,
+                status TEXT NOT NULL
+            );
             """
         )
         db.execute(
@@ -92,9 +102,19 @@ def generation():
 
 
 def _write_details(db, details):
+    previous = db.execute("SELECT status FROM ingestions WHERE id = ?", (details["id"],)).fetchone()
+    if previous is not None and previous["status"] != details["status"]:
+        _record_event(db, details["id"], details["status"])
     db.execute(
         "UPDATE ingestions SET status = ?, details = ? WHERE id = ?",
         (details["status"], json.dumps(details, ensure_ascii=False), details["id"]),
+    )
+
+
+def _record_event(db, run_id, status):
+    db.execute(
+        "INSERT INTO ingestion_events(ingestion_id, recorded_at, status) VALUES (?, ?, ?)",
+        (str(run_id), datetime.now(timezone.utc).isoformat(), status),
     )
 
 
@@ -111,6 +131,7 @@ def create(details, raw):
             "INSERT INTO ingestions(id, status, details, raw) VALUES (?, ?, ?, ?)",
             (details["id"], details["status"], json.dumps(details, ensure_ascii=False), raw),
         )
+        _record_event(db, details["id"], details["status"])
 
 
 def get(run_id):
@@ -225,8 +246,12 @@ def process(run_id):
             return details
         try:
             is_order = details["dataset"] == "pedidos"
-            parser = parse_orders_csv if is_order else parse_csv
-            valid, invalid = parser(row["raw"], include_lines=True)
+            details["status"] = "processando"
+            details.setdefault("started_at", datetime.now(timezone.utc).isoformat())
+            _write_details(db, details)
+            valid, invalid = parse_contract(
+                details["dataset"], details.get("contract_version", LEGACY_CONTRACT_VERSION), row["raw"]
+            )
             accepted = []
             duplicates = 0
             for line, values in valid:
@@ -282,6 +307,7 @@ def process(run_id):
             )
         except InvalidData as exc:
             details.update(status="falhou", error=str(exc))
+            _finish(details)
             _record_failure(db, run_id, 0, str(exc))
         _write_details(db, details)
         return details
@@ -296,6 +322,7 @@ def mark_mirrored(run_id):
         details = json.loads(row["details"])
         if row["status"] == "espelhando":
             details["status"] = row["result_status"]
+            _finish(details)
             _write_details(db, details)
         return details
 
@@ -325,3 +352,20 @@ def failures(run_id):
             (str(run_id),),
         ).fetchall()
     return [dict(row) for row in rows]
+
+
+def events(run_id):
+    with connect() as db:
+        rows = db.execute(
+            "SELECT recorded_at, status FROM ingestion_events WHERE ingestion_id = ? ORDER BY id",
+            (str(run_id),),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def _finish(details):
+    ended = datetime.now(timezone.utc)
+    details["completed_at"] = ended.isoformat()
+    if details.get("started_at"):
+        start = datetime.fromisoformat(details["started_at"])
+        details["duration_ms"] = max(0, round((ended - start).total_seconds() * 1000))

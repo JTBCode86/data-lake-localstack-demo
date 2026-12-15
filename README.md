@@ -72,10 +72,11 @@ a uma ingestão do painel.
 | SQLite como fonte durável | Transações protegem a aplicação dos dados e o histórico sobrevive a reinícios. | Projetado para uma única instância local; o volume não é um backup. |
 | CSV com esquemas fixos | Facilita demonstrar validação e quarentena. | Aceita apenas os contratos de clientes e pedidos abaixo. |
 | DuckDB e Parquet | Permite consultas analíticas locais em formato colunar. | A camada `curated` é regenerada a cada ingestão e não é distribuída. |
+| Contratos versionados | Identifica as regras aplicadas a cada novo envio. | Novas versões exigem manter o validador anterior para reprocessar históricos. |
 
 ## GIFs - Demo
 
-![Demonstração real: navegação pelo painel, dados de clientes e pedidos e indicadores da camada curated.](docs/images/demo.gif)
+![Demonstração real: contratos, indicadores de qualidade e linha do tempo de uma ingestão.](docs/images/demo.gif)
 
 A demonstração usa dados fictícios realmente processados no ambiente local.
 O fluxo animado no painel é conceitual.
@@ -110,8 +111,8 @@ clique em **Enviar arquivo**. Ambos devem estar em UTF-8 e ter entre 1 byte e
 
 | Tipo | Colunas | Regras |
 | --- | --- | --- |
-| Clientes | `id,nome,cidade` | `id` inteiro positivo de até 64 bits; nome e cidade não vazios. Um cliente com o mesmo ID atualiza seus dados. |
-| Pedidos | `id,cliente_id,data,valor` | IDs inteiros positivos de até 64 bits; data `AAAA-MM-DD`; valor positivo com ponto decimal e até duas casas, limitado a `9999999999999999.99`. |
+| Clientes v1.0.0 | `id,nome,cidade` | `id` inteiro positivo de até 64 bits; nome e cidade não vazios. Um cliente com o mesmo ID atualiza seus dados. |
+| Pedidos v1.0.0 | `id,cliente_id,data,valor` | IDs inteiros positivos de até 64 bits; data `AAAA-MM-DD`; valor positivo com ponto decimal e até duas casas, limitado a `9999999999999999.99`. |
 
 O exemplo de pedidos inclui o cliente `3`, ainda não presente no exemplo de
 clientes: seu pedido fica pendente e entra na `curated` quando esse cliente for
@@ -125,6 +126,26 @@ Os resultados ficam em `lake-processed/processed/clientes/` e
 e motivo em `lake-processed/quarantine/`. O painel mostra até 20 erros e até
 20 linhas na prévia. Cabeçalho ou codificação inválidos marcam a ingestão como
 falha; o original permanece no SQLite para investigação.
+
+O endpoint `/api/contracts` apresenta as versões e regras atuais. Novas
+ingestões registram a versão aplicada; ingestões anteriores à introdução desse
+campo continuam usando as regras compatíveis da versão 1.0.0. Uma versão não
+reconhecida falha explicitamente.
+
+### Qualidade e observabilidade
+
+O painel apresenta linhas válidas e inválidas, duplicados, taxa de validade,
+tempo médio de processamento e ingestões atualmente com falha ou interrompidas.
+A última contagem inclui os estados `falhou`, `na_dlq` e `interrompido`.
+A taxa é `válidas / (válidas + inválidas)` e não inclui duplicados; arquivos
+com cabeçalho ou codificação inválidos não têm contagem de linhas. O tempo
+médio considera apenas ingestões com término registrado: vai do início do
+processamento até o término, incluindo interrupções posteriores ao início,
+mas não o tempo inicial na fila.
+
+Em **Ver detalhes**, a linha do tempo reúne transições de estado e falhas
+registradas. Ingestões anteriores a esta funcionalidade não têm eventos
+retroativos nem tempo calculado; indicadores sem dados são exibidos como `—`.
 
 ### Testar e investigar
 
@@ -140,8 +161,18 @@ O relatório mede cobertura de linhas do código Python do backend, pipeline e
 Lambda. A CI exige **mínimo de 95% agregado**; o JavaScript do frontend não
 integra esse percentual. O selo indica a meta exigida, não uma medição ao vivo;
 o valor apurado aparece nos logs de `Tests`. A CI também inicia o Compose e
-testa ingestões, duplicados e recuperação após reinícios. Para consultar logs e
-filas:
+testa ingestões, duplicados, backup e recuperação após reinícios. Os testes de
+interface usam Chromium com respostas controladas para validar envio,
+indicadores e reprocessamento; os testes de integração exercitam o backend e o
+LocalStack reais. Com o ambiente em execução, para rodar os testes de interface:
+
+```powershell
+.\.venv\Scripts\python -m pip install -r requirements-browser.txt
+.\.venv\Scripts\python -m playwright install chromium
+.\.venv\Scripts\python -m pytest -q tests\browser\dashboard.py
+```
+
+Para consultar logs e filas:
 
 ```powershell
 docker compose logs localstack
@@ -165,6 +196,57 @@ docker compose down
 O volume `lake-data` permanece após `down`. **`docker compose down -v` remove
 o volume e todos os dados persistidos.** Faça backup antes de removê-lo.
 
+### Backup e restauração manuais
+
+O backup contém os dados originais e históricos em texto claro. Guarde-o em
+local seguro e faça uma cópia fora do disco da aplicação. Os comandos abaixo
+usam PowerShell na raiz do projeto; escolha um nome de arquivo que ainda não
+exista. O backup usa a API de backup do SQLite e pode ser feito com o backend
+em execução:
+
+```powershell
+New-Item -ItemType Directory -Force .\backups
+docker compose run --rm --no-deps --volume "${PWD}\backups:/backup" --entrypoint python backend -m backend.backup backup /backup/lake-backup.sqlite
+```
+
+Para restaurar, **pare o backend e o LocalStack antes de substituir o banco**.
+A restauração sobrescreve o estado atual pelo conteúdo do backup; faça antes
+outro backup se precisar preservá-lo. Reiniciar o LocalStack gratuito pode
+descartar mensagens em filas e uploads externos:
+
+```powershell
+docker compose stop backend localstack
+docker compose run --rm --no-deps --volume "${PWD}\backups:/backup" --entrypoint python backend -m backend.backup restore /backup/lake-backup.sqlite --backend-stopped
+docker compose start localstack backend
+```
+
+Se a restauração falhar, investigue antes de iniciar os serviços. O comando
+valida o backup e troca o banco somente após prepará-lo; recusa arquivos
+auxiliares SQLite pendentes. Ao iniciar, a geração do espelho muda e os dados
+persistidos são reconciliados com o S3. O espelho não remove objetos avulsos
+que já existam no S3; o procedimento não recupera mensagens arbitrárias da fila.
+
+### Caminho para AWS
+
+Este é um plano, não uma implantação pronta: o projeto usa endpoints locais,
+SQLite e acesso interno ao backend, que precisam ser adaptados antes da migração.
+Uma arquitetura possível:
+
+| No laboratório | Possível evolução na AWS |
+| --- | --- |
+| LocalStack S3 | Buckets S3 separados para raw, processed, curated e quarentena, com versionamento, retenção e criptografia. |
+| SQS e Lambda locais | SQS com DLQ e Lambda com permissões mínimas, limites e alarmes. |
+| Backend e SQLite local | Backend em ECS/Fargate e banco transacional gerenciado, como Aurora PostgreSQL, redesenhando transações e idempotência. |
+| DuckDB local | Glue Data Catalog e Athena para consultas sobre Parquet no S3, avaliando particionamento e custo. |
+| Histórico e logs locais | CloudWatch para logs, métricas e alarmes, com correlação por ID de ingestão. |
+
+Antes de executar, defina autenticação e autorização, IAM de menor privilégio,
+isolamento de rede, TLS, criptografia com KMS, retenção, backups e recuperação.
+Estime custos de armazenamento, requisições, processamento, banco, logs e rede
+na região escolhida com a calculadora da AWS; configure orçamentos e alertas.
+Valide as escolhas e limites em uma conta de teste antes de qualquer produção.
+Nenhum recurso AWS é criado por este repositório.
+
 ### Release e imagem
 
 As [releases](https://github.com/JTBCode86/data-lake-localstack-demo/releases)
@@ -177,15 +259,13 @@ O workflow de release é acionado por tags `v*` em commits alcançáveis pela
 
 ## Próximos passos
 
-- Adicionar catálogo e versionamento dos contratos de dados.
-- Implementar backup e restauração supervisionados do volume.
 - Avaliar processamento incremental da camada `curated`.
-- Ampliar observabilidade e rastreamento de falhas.
+- Avaliar métricas externas, alertas e monitoramento distribuído.
 
 ## Limitações
 
 - O volume SQLite é a fonte durável local; sua exclusão ou corrupção implica
-  perda de dados. Não há backup automático nem replicação.
+  perda de dados desde o último backup. Não há backup automático nem replicação.
 - A edição gratuita do LocalStack usada não preserva as filas após reinício.
   O SQLite permite recuperar ingestões do painel, não mensagens arbitrárias nem
   uploads externos. A restauração do S3 detecta perda da instância, não a
@@ -195,7 +275,7 @@ O workflow de release é acionado por tags `v*` em commits alcançáveis pela
   distribuída. O espelhamento em S3 é assíncrono em relação à transação SQLite:
   uma falha pode deixar resultados aplicados no banco aguardando reprocessamento
   do espelho.
-- O projeto é educacional, sem autenticação, autorização, backup ou controles
+- O projeto é educacional, sem autenticação, autorização ou controles
   completos de produção. As portas são vinculadas a `127.0.0.1`; não exponha o
   painel na rede nem utilize dados pessoais reais.
 - O LocalStack acessa o socket Docker para executar Lambdas, o que concede

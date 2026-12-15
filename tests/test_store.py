@@ -1,10 +1,11 @@
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
+import sqlite3
 
 import duckdb
 import pytest
 
-from backend import store
+from backend import backup, store
 
 
 @pytest.fixture
@@ -105,3 +106,93 @@ def test_invalid_header_does_not_change_data(database):
     assert store.process("invalid")["status"] == "falhou"
     assert store.curated() is None
     assert store.pending_count() == 0
+
+
+def test_legacy_and_unsupported_contract_versions(database):
+    create("legacy", "clientes", b"id,nome,cidade\n1,Ana,Rio\n")
+    assert store.process("legacy")["valid_rows"] == 1
+    details = {
+        "id": "future", "dataset": "clientes", "contract_version": "9.0.0",
+        "status": "recebido",
+    }
+    store.create(details, b"id,nome,cidade\n2,Bia,Rio\n")
+    result = store.process("future")
+    assert result["status"] == "falhou"
+    assert "Contrato não suportado" in result["error"]
+    assert result["duration_ms"] >= 0
+    assert store.customer_count() == 1
+
+
+def test_backup_restore_preserves_snapshot_and_invalidates_s3_mirror(database):
+    create("first", "clientes", b"id,nome,cidade\n1,Ana,Rio\n")
+    store.process("first")
+    store.mark_mirrored("first")
+    snapshot = database / "backup.sqlite"
+    backup.backup(snapshot)
+    original_generation = store.generation()
+    create("second", "clientes", b"id,nome,cidade\n2,Bia,Rio\n")
+    store.process("second")
+    store.mark_mirrored("second")
+    assert store.customer_count() == 2
+
+    backup.restore(snapshot, backend_stopped=True)
+    assert store.customer_count() == 1
+    assert store.get("first")["status"] == "concluido"
+    assert store.get("second") is None
+    assert store.generation() != original_generation
+
+
+def test_backup_and_restore_reject_unsafe_inputs(database):
+    snapshot = database / "backup.sqlite"
+    backup.backup(snapshot)
+    original = snapshot.read_bytes()
+    with pytest.raises(FileExistsError):
+        backup.backup(snapshot)
+    assert snapshot.read_bytes() == original
+    with pytest.raises(ValueError, match="Pare o backend"):
+        backup.restore(snapshot, backend_stopped=False)
+    with pytest.raises(ValueError, match="diferente"):
+        backup.restore(store.database_path(), backend_stopped=True)
+    sidecar = database / "lake.sqlite-wal"
+    sidecar.touch()
+    with pytest.raises(ValueError, match="auxiliares"):
+        backup.restore(snapshot, backend_stopped=True)
+    sidecar.unlink()
+
+    invalid = database / "invalid.sqlite"
+    with sqlite3.connect(invalid) as connection:
+        connection.execute("CREATE TABLE unrelated (id INTEGER)")
+    generation = store.generation()
+    with pytest.raises(ValueError, match="backup válido"):
+        backup.restore(invalid, backend_stopped=True)
+    assert store.generation() == generation
+    assert not list(database.glob(".restore-*"))
+
+
+def test_backup_cli_and_missing_source(database, monkeypatch, capsys):
+    snapshot = database / "backup.sqlite"
+    monkeypatch.setattr("sys.argv", ["backup", "backup", str(snapshot)])
+    backup.main()
+    assert "backup:" in capsys.readouterr().out
+    monkeypatch.setattr("sys.argv", ["backup", "restore", str(snapshot), "--backend-stopped"])
+    backup.main()
+    assert "restore:" in capsys.readouterr().out
+    monkeypatch.setenv("DATA_LAKE_DB", str(database / "missing.sqlite"))
+    missing_copy = database / "missing-copy.sqlite"
+    with pytest.raises(sqlite3.OperationalError):
+        backup.backup(missing_copy)
+    assert not missing_copy.exists()
+
+
+def test_restore_accepts_backup_from_before_event_tracking(database):
+    create("legacy", "clientes", b"id,nome,cidade\n1,Ana,Rio\n")
+    store.process("legacy")
+    store.mark_mirrored("legacy")
+    snapshot = database / "legacy.sqlite"
+    backup.backup(snapshot)
+    with sqlite3.connect(snapshot) as connection:
+        connection.execute("DROP TABLE ingestion_events")
+    backup.restore(snapshot, backend_stopped=True)
+    store.initialize()
+    assert store.get("legacy")["status"] == "concluido"
+    assert store.events("legacy") == []
