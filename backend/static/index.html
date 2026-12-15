@@ -98,6 +98,8 @@
     .bar-label { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; }
     .bar-track { height: 8px; margin-top: 6px; background: #eef1f8; border-radius: 9px; overflow: hidden; }
     .bar-fill { height: 100%; background: linear-gradient(90deg, #6e6ce9, #4bc7b2); border-radius: inherit; }
+    .timeline { margin: 15px 0; padding-left: 22px; color: #465573; font-size: 13px; }
+    .timeline li { padding: 3px 0; overflow-wrap: anywhere; }
     pre { max-height: 420px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: #f5f7fd; border-radius: 11px; padding: 15px; color: #465573; font-size: 12px; }
     .about-grid { display: grid; grid-template-columns: repeat(3,1fr); gap: 18px; }
     .about-icon { width: 40px; height: 40px; display: grid; place-items: center; background: #eaefff; color: #5366d9; border-radius: 12px; margin-bottom: 16px; font-weight: 800; }
@@ -155,7 +157,8 @@
           <div class="upload-zone">
             <label for="dataset">Tipo de dados</label><select id="dataset"><option value="clientes">Clientes</option><option value="pedidos">Pedidos</option></select>
             <label for="file">Escolha um arquivo CSV</label><input id="file" type="file" accept=".csv,text/csv" required>
-            <p class="hint" id="schema-hint">UTF-8 · até 10 MiB · colunas: id,nome,cidade</p>
+            <p class="hint" id="schema-hint" role="status">Carregando contrato...</p>
+            <p class="hint" id="contract-rules"></p>
           </div>
           <button class="primary" type="submit">Enviar arquivo →</button>
         </form>
@@ -187,6 +190,15 @@
         <div class="chart"><h3>Pedidos por data</h3><div id="date-chart" aria-label="Pedidos por data"></div></div>
       </div>
     </section>
+    <section class="card insights-card" aria-labelledby="observability-title">
+      <div class="section-heading"><div><div class="eyebrow">Qualidade e observabilidade</div><h2 id="observability-title">Saúde das ingestões</h2><p class="muted">Indicadores calculados a partir do histórico persistido.</p></div></div>
+      <div class="stats">
+        <div class="stat"><strong id="valid-rate">—</strong><span>linhas válidas</span></div>
+        <div class="stat"><strong id="mean-duration">—</strong><span>tempo médio de processamento</span></div>
+        <div class="stat"><strong id="failed-runs">—</strong><span>ingestões com falha ou interrompidas</span></div>
+      </div>
+      <p class="hint">A taxa exclui duplicados. O tempo médio considera ingestões com término registrado, do início do processamento até o término.</p>
+    </section>
     <section class="card history-card">
       <div class="section-heading"><div><h2>Histórico de ingestões</h2><p class="muted">A atualização acontece automaticamente a cada 5 segundos.</p></div></div>
       <div class="table-wrap"><table>
@@ -194,7 +206,7 @@
         <tbody id="runs"><tr><td colspan="5">Carregando ingestões...</td></tr></tbody>
       </table></div>
     </section>
-    <section class="card details-card"><h2>Detalhes e prévia</h2><p class="muted">Selecione uma ingestão para conhecer seu resultado.</p><pre id="details" aria-live="polite">Nenhuma ingestão selecionada.</pre></section>
+    <section class="card details-card"><h2>Detalhes e prévia</h2><p class="muted">Selecione uma ingestão para conhecer seu resultado.</p><ol id="timeline" class="timeline" aria-label="Linha do tempo da ingestão"></ol><pre id="details" aria-live="polite">Nenhuma ingestão selecionada.</pre></section>
   </section>
   <section id="about" role="tabpanel" aria-labelledby="tab-about">
     <div class="hero"><div><div class="eyebrow">Por trás do laboratório</div><h1>Um Data Lake, passo a passo.</h1><p class="muted">Entenda como serviços de dados trabalham juntos nesta simulação.</p></div></div>
@@ -217,6 +229,7 @@
   const tabs = [...document.querySelectorAll('[role="tab"]')];
   let lastRuns = "";
   let refreshing = false;
+  let contracts = null;
   function activateTab(tab) {
     for (const item of tabs) {
       const active = item === tab;
@@ -294,7 +307,7 @@
     }
     for (const run of runs) {
       const row = body.insertRow();
-      row.insertCell().textContent = `${run.filename} · ${run.dataset}`;
+      row.insertCell().textContent = `${run.filename} · ${run.dataset}${run.contract_version ? ` · v${run.contract_version}` : ""}`;
       row.insertCell().textContent = new Date(run.created_at).toLocaleString("pt-BR");
       const badge = document.createElement("span");
       badge.classList.add("status");
@@ -309,11 +322,12 @@
       button.onclick = async () => {
         try {
           const status = await request(`/api/ingestions/${run.id}`);
+          renderTimeline(status.events, status.failure_history);
           if (["concluido", "concluido_com_erros"].includes(status.status)) {
             status.preview = (await request(`/api/ingestions/${run.id}/preview`)).rows;
           }
           details.textContent = JSON.stringify(status, null, 2);
-        } catch (error) { details.textContent = error.message; }
+        } catch (error) { document.getElementById("timeline").replaceChildren(); details.textContent = error.message; }
       };
       cell.append(button);
       if (["na_dlq", "interrompido"].includes(run.status)) {
@@ -324,12 +338,31 @@
           retry.disabled = true;
           try {
             await request(`/api/ingestions/${run.id}/retry`, {method: "POST"});
+            document.getElementById("timeline").replaceChildren();
             details.textContent = `Ingestão ${run.id} reenviada.`;
             await refresh();
           } catch (error) { details.textContent = error.message; }
           finally { retry.disabled = false; }
         };
         cell.append(retry);
+      }
+      function renderTimeline(events, failures) {
+        const timeline = document.getElementById("timeline");
+        timeline.replaceChildren();
+        const entries = [
+          ...events.map(event => ({time: event.recorded_at, text: event.status.replaceAll("_", " ")})),
+          ...failures.map(failure => ({time: failure.recorded_at, text: `Falha (tentativa ${failure.attempt}): ${failure.error}`})),
+        ].sort((a, b) => a.time.localeCompare(b.time));
+        if (!entries.length) {
+          const item = document.createElement("li");
+          item.textContent = "Histórico detalhado indisponível para esta ingestão.";
+          timeline.append(item);
+        }
+        for (const entry of entries) {
+          const item = document.createElement("li");
+          item.textContent = `${new Date(entry.time).toLocaleString("pt-BR")} · ${entry.text}`;
+          timeline.append(item);
+        }
       }
     }
   }
@@ -368,18 +401,23 @@
         document.getElementById("average").textContent = money(data.ticket_medio);
         document.getElementById("pending").textContent = data.pedidos_pendentes;
         document.getElementById("quality").textContent = `Clientes: ${data.clientes} · Linhas válidas: ${data.linhas_validas} · Inválidas: ${data.linhas_invalidas} · Pedidos duplicados: ${data.pedidos_duplicados}`;
+        document.getElementById("valid-rate").textContent = data.taxa_validas === null ? "—" : `${data.taxa_validas.toLocaleString("pt-BR")}%`;
+        document.getElementById("mean-duration").textContent = data.duracao_media_ms === null ? "—" : `${(data.duracao_media_ms / 1000).toLocaleString("pt-BR", {maximumFractionDigits: 2})} s`;
+        document.getElementById("failed-runs").textContent = data.ingestoes_com_falha;
         renderChart("city-chart", data.por_cidade, item => item.cidade);
         renderChart("date-chart", data.por_data, item => item.data.split("-").reverse().join("/"));
       } else {
-        for (const id of ["revenue", "orders", "average", "pending"]) document.getElementById(id).textContent = "—";
+        for (const id of ["revenue", "orders", "average", "pending", "valid-rate", "mean-duration", "failed-runs"]) document.getElementById(id).textContent = "—";
         for (const id of ["city-chart", "date-chart"]) document.getElementById(id).textContent = "Indicadores indisponíveis.";
         document.getElementById("quality").textContent = `Não foi possível consultar indicadores: ${metrics.reason.message}`;
       }
     } finally { refreshing = false; }
   }
   function updateSchema() {
-    const schema = document.getElementById("dataset").value === "pedidos" ? "id,cliente_id,data,valor" : "id,nome,cidade";
-    document.getElementById("schema-hint").textContent = `UTF-8 · até 10 MiB · colunas: ${schema}`;
+    const contract = contracts && contracts[document.getElementById("dataset").value];
+    if (!contract) return;
+    document.getElementById("schema-hint").textContent = `UTF-8 · até 10 MiB · contrato v${contract.version} · colunas: ${contract.columns.join(",")}`;
+    document.getElementById("contract-rules").textContent = contract.rules.join(" ");
   }
   document.getElementById("dataset").addEventListener("change", updateSchema);
   document.getElementById("upload").onsubmit = async event => {
@@ -409,6 +447,8 @@
     } catch (error) { result.textContent = error.message; }
     finally { button.disabled = false; }
   };
+  request("/api/contracts").then(data => { contracts = data; updateSchema(); })
+    .catch(error => { document.getElementById("schema-hint").textContent = `Não foi possível consultar os contratos: ${error.message}`; });
   refresh();
   setInterval(refresh, 5000);
 </script>

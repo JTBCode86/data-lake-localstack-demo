@@ -14,6 +14,30 @@ ORDER_FIELDS = ["id", "cliente_id", "data", "valor"]
 ORDER_TYPES = {"id": "BIGINT", "cliente_id": "BIGINT", "data": "DATE", "valor": "DECIMAL(18,2)"}
 CLIENT_TYPES = {"id": "BIGINT", "nome": "VARCHAR", "cidade": "VARCHAR"}
 MAX_ID = 9223372036854775807
+CONTRACT_VERSION = "1.0.0"
+LEGACY_CONTRACT_VERSION = "1.0.0"
+CONTRACTS = {
+    "clientes": {
+        "version": CONTRACT_VERSION,
+        "columns": FIELDS,
+        "rules": [
+            "ID inteiro positivo de até 64 bits.",
+            "Nome e cidade não vazios.",
+            "Um cliente com ID existente atualiza seus dados.",
+        ],
+    },
+    "pedidos": {
+        "version": CONTRACT_VERSION,
+        "columns": ORDER_FIELDS,
+        "rules": [
+            "IDs inteiros positivos de até 64 bits.",
+            "Data válida no formato AAAA-MM-DD.",
+            "Valor positivo com até duas casas decimais.",
+            "Pedidos idênticos são ignorados; conflitos vão para quarentena.",
+            "Pedidos sem cliente permanecem pendentes.",
+        ],
+    },
+}
 
 
 class InvalidData(ValueError):
@@ -73,6 +97,17 @@ def parse_orders_csv(content, include_lines=False):
         return valid, invalid
     except (UnicodeDecodeError, csv.Error) as exc:
         raise InvalidData(f"CSV inválido: {exc}") from exc
+
+
+def parse_contract(dataset, version, content):
+    parsers = {
+        ("clientes", "1.0.0"): parse_csv,
+        ("pedidos", "1.0.0"): parse_orders_csv,
+    }
+    parser = parsers.get((dataset, version))
+    if parser is None:
+        raise InvalidData(f"Contrato não suportado: {dataset} versão {version}.")
+    return parser(content, include_lines=True)
 
 
 def parquet_bytes(rows, fields=None, dtype=None):

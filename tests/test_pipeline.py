@@ -180,6 +180,9 @@ def test_upload_failure_persists_recoverable_original(s3, monkeypatch):
 
 def test_missing_ingestion_and_nonrecoverable_retry(s3):
     client = TestClient(backend.app)
+    assert client.get("/api/contracts").json()["pedidos"]["columns"] == [
+        "id", "cliente_id", "data", "valor"
+    ]
     missing = str(uuid4())
     assert client.get(f"/api/ingestions/{missing}").status_code == 404
     assert client.get(f"/api/ingestions/{missing}/preview").status_code == 404
@@ -188,7 +191,10 @@ def test_missing_ingestion_and_nonrecoverable_retry(s3):
         "/api/ingestions", files={"file": ("clientes.csv", b"id,nome,cidade\n1,Ana,Rio\n")}
     ).json()
     assert client.post(f"/api/ingestions/{run['id']}/retry").status_code == 409
-    assert client.get("/api/metrics").json()["receita"] == "0.00"
+    metrics = client.get("/api/metrics").json()
+    assert metrics["receita"] == "0.00"
+    assert metrics["taxa_validas"] is None
+    assert metrics["duracao_media_ms"] is None
 
 
 def test_event_rejects_mismatched_content_and_invalid_attempt(s3):
@@ -217,6 +223,15 @@ def test_upload_process_preview_and_duplicate(s3):
     result = client.get(f"/api/ingestions/{status['id']}").json()
     assert result["status"] == "concluido_com_erros"
     assert (result["valid_rows"], result["invalid_rows"]) == (1, 1)
+    assert result["contract_version"] == "1.0.0"
+    assert result["duration_ms"] >= 0
+    assert [item["status"] for item in result["events"]] == [
+        "recebido", "processando", "espelhando", "concluido_com_erros"
+    ]
+    metrics = client.get("/api/metrics").json()
+    assert metrics["taxa_validas"] == 50.0
+    assert metrics["duracao_media_ms"] == result["duration_ms"]
+    assert metrics["ingestoes_com_falha"] == 0
     assert client.get(f"/api/ingestions/{status['id']}/preview").json() == {
         "rows": [{"id": 1, "nome": "Ana", "cidade": "Recife"}]
     }
@@ -254,6 +269,7 @@ def test_orders_pending_duplicates_conflicts_and_metrics(s3):
     assert (metrics["pedidos"], metrics["pedidos_pendentes"], metrics["receita"]) == (1, 0, "12.34")
     assert metrics["por_cidade"] == [{"cidade": "Recife", "pedidos": 1, "receita": "12.34"}]
     assert metrics["pedidos_duplicados"] == 1
+    assert metrics["taxa_validas"] == 66.7
 
 
 def test_restore_preserves_history_and_makes_interrupted_run_recoverable(s3, monkeypatch):
@@ -300,12 +316,17 @@ def test_failed_mirror_can_retry_without_applying_order_twice(s3, monkeypatch):
                          "attributes": {"ApproximateReceiveCount": "3"}}]
         }, None)
     assert client.get(f"/api/ingestions/{run['id']}").json()["status"] == "na_dlq"
+    assert client.get("/api/metrics").json()["ingestoes_com_falha"] == 1
     monkeypatch.setattr(s3, "put_object", original_put)
     assert client.post(f"/api/ingestions/{run['id']}/retry").status_code == 202
     handler.process_record(s3, "lake-processed", event(run))
     result = client.get(f"/api/ingestions/{run['id']}").json()
     assert (result["status"], result["valid_rows"], result["duplicate_rows"]) == ("concluido", 1, 0)
     assert client.get("/api/metrics").json()["pedidos_pendentes"] == 1
+    assert client.get("/api/metrics").json()["ingestoes_com_falha"] == 0
+    assert [event["status"] for event in result["events"]] == [
+        "recebido", "processando", "espelhando", "na_dlq", "recebido", "espelhando", "concluido"
+    ]
 
 
 @pytest.mark.parametrize("data", [b"wrong,header\n1,2\n", b"\xff"])
