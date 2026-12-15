@@ -23,10 +23,11 @@ volume local; o DuckDB consulta os dados para alimentar o painel.
 
 ## 🏗️ Arquitetura
 
-![Animação ilustrativa: painel e API salvam CSV no SQLite e no S3 raw; SQS aciona a Lambda, o backend processa os dados e gera Parquet e curated. Falhas vão à DLQ e linhas inválidas à quarentena.](docs/images/arquitetura.gif)
+![Animação ilustrativa com três cenários: processamento bem-sucedido, mensagem na DLQ após tentativas malsucedidas e linhas inválidas ou pedidos conflitantes na quarentena.](docs/images/arquitetura.gif)
 
-O fluxo acima é **ilustrativo**: a animação não representa o estado de uma
-ingestão específica. Os estados reais aparecem no painel.
+O fluxo acima é **ilustrativo**: os caminhos de DLQ e quarentena são
+alternativos e a animação não representa o estado de uma ingestão específica.
+Os estados reais aparecem no painel.
 
 ```mermaid
 flowchart LR
